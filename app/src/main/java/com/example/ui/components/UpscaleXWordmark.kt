@@ -46,18 +46,18 @@ fun UpscaleXWordmark(
 
     val xGradient = Brush.linearGradient(
         colors = listOf(
-            Color(0xFF818CF8), // Electric Indigo-Violet
-            Color(0xFF3B82F6), // Electric Blue
+            Color(0xFFC084FC), // Luminous Lavender-Violet
+            Color(0xFF9333EA), // Neon Purple
             Color(0xFF38BDF8)  // Icy Blue
         ),
         start = Offset(0f, 0f),
-        end = Offset(90f * s, 140f * s)
+        end = Offset(92f * s, 140f * s)
     )
 
     val proGradient = Brush.horizontalGradient(
         colors = listOf(
-            Color(0xFF60A5FA), // Sky Blue
-            Color(0xFFA78BFA)  // Soft Violet
+            Color(0xFF38BDF8), // Icy Blue
+            Color(0xFFA855F7)  // Glowing Lavender-Purple
         )
     )
 

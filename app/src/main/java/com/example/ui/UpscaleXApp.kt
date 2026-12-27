@@ -293,14 +293,13 @@ fun UpscaleXApp(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .padding(innerPadding)
-                                        .windowInsetsPadding(WindowInsets.statusBars)
                                 ) {
                                     if (useRail) {
                                         NavigationRail(
                                             modifier = Modifier
                                                 .fillMaxHeight()
                                                 .windowInsetsPadding(WindowInsets.safeDrawing),
-                                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f)
                                         ) {
                                             navItems.forEach { item ->
                                                 val selected = item.route == currentRoute
@@ -353,7 +352,8 @@ fun UpscaleXApp(
                                                 items = historyEntries,
                                                 onPlay = viewModel::playHistoryEntry,
                                                 onShare = viewModel::shareHistoryEntry,
-                                                onDelete = viewModel::deleteHistoryItem
+                                                onDelete = viewModel::deleteHistoryItem,
+                                                modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars)
                                             )
 
                                             Routes.QUEUE -> QueueScreen(
@@ -362,7 +362,8 @@ fun UpscaleXApp(
                                                 isIgnoringBatteryOptimizations = isIgnoringBatteryOpt,
                                                 onRequestBatteryOptimizationSettings = openBatteryOptimizationSettings,
                                                 onStartJob = startJobWithPermissionCheck,
-                                                onCancelOrRemove = viewModel::cancelOrRemoveJob
+                                                onCancelOrRemove = viewModel::cancelOrRemoveJob,
+                                                modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars)
                                             )
 
                                             Routes.SETTINGS -> SettingsScreen(
@@ -397,7 +398,8 @@ fun UpscaleXApp(
                                                             }
                                                         )
                                                     }
-                                                }
+                                                },
+                                                modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars)
                                             )
                                         }
                                     }

@@ -12,17 +12,24 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -124,328 +131,103 @@ fun HomeScreen(
     val gpuFastEnabled = remoteConfig.featureFlags[EclipseRemoteConfig.FLAG_GPU_FAST_UPSCALE] ?: true
     val cloudEnabled = remoteConfig.featureFlags[EclipseRemoteConfig.FLAG_CLOUD_WORKER] ?: true
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isWide = maxWidth >= 600.dp
+
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Top Brand Bar
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AppLauncherIcon(
-                        size = 38.dp,
-                        cornerRadius = 11.dp,
-                        contentDescription = stringResource(R.string.app_name)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.3).sp
-                            ),
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "Video-Only AI Studio",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    // Queue quick badge button (48dp touch target)
-                    IconButton(
-                        onClick = onOpenQueue,
-                        modifier = Modifier.testTag("top_bar_queue_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.Queue,
-                                contentDescription = "Open Upscale Queue",
-                                tint = MaterialTheme.colorScheme.onBackground,
-                                modifier = Modifier.size(23.dp)
-                            )
-                            if (queueCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(16.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = if (queueCount > 9) "9+" else queueCount.toString(),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 8.5.sp,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.testTag("top_bar_settings_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = "Open Settings",
-                            tint = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(23.dp)
-                        )
-                    }
-                }
-            }
-
-            // Optional Eclipse Core Remote Banner
+            // Optional Eclipse Core Remote Banner (shown above hero only when enabled)
             if (remoteConfig.banner.enabled) {
                 item {
-                    RemoteBannerCard(banner = remoteConfig.banner)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        RemoteBannerCard(
+                            banner = remoteConfig.banner,
+                            modifier = Modifier.widthIn(max = 960.dp)
+                        )
+                    }
                 }
             }
 
-            // Full-bleed Hero Card with HeroArtworkBackground
+            // Responsive Hero Section: Full-bleed portrait vs side-by-side landscape/tablet
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(28.dp))
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.upscaleColors.glassBorder,
-                            shape = RoundedCornerShape(28.dp)
-                        )
-                ) {
-                    HeroArtworkBackground(
-                        remoteHeroUrl = heroImageUrl,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 22.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp)
-                        ) {
-                            // Top pill
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                LiquidGlassPill(
-                                    text = stringResource(R.string.hero_pill_text),
-                                    icon = Icons.Outlined.Verified,
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // Hero Brand Wordmark Block
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                UpscaleXWordmark(scale = 1.02f)
-
-                                // "— 4x Video Upscaling —" with subtle horizontal accent hairlines
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(1.dp)
-                                            .background(
-                                                Brush.horizontalGradient(
-                                                    listOf(
-                                                        Color.Transparent,
-                                                        MaterialTheme.upscaleColors.cyanGlow.copy(alpha = 0.65f)
-                                                    )
-                                                )
-                                            )
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.app_subtitle),
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            letterSpacing = 0.6.sp
-                                        ),
-                                        color = MaterialTheme.upscaleColors.cyanGlow,
-                                        maxLines = 1
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(1.dp)
-                                            .background(
-                                                Brush.horizontalGradient(
-                                                    listOf(
-                                                        MaterialTheme.upscaleColors.buttonGradientStart.copy(alpha = 0.65f),
-                                                        Color.Transparent
-                                                    )
-                                                )
-                                            )
-                                    )
-                                }
-
-                                Text(
-                                    text = stringResource(R.string.app_tagline),
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        letterSpacing = 0.8.sp
-                                    ),
-                                    color = Color.White.copy(alpha = 0.80f)
-                                )
-                            }
-
-                            // Prominent glowing gradient "Select Video" CTA
-                            GlowingGradientButton(
-                                onClick = {
-                                    videoPickerLauncher.launch(arrayOf("video/*"))
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(72.dp),
-                                shape = RoundedCornerShape(22.dp),
-                                testTag = "select_video_button"
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.20f))
-                                            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PlayArrow,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(26.dp)
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = stringResource(R.string.select_video_title),
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = Color.White
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.select_video_subtitle),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = Color.White.copy(alpha = 0.85f)
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(26.dp)
-                                    )
-                                }
-                            }
-
-                            // 4-Column Compact Liquid Glass Feature Tiles
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                LiquidGlassFeatureTile(
-                                    title = stringResource(R.string.tile_4x_boost),
-                                    activeLabel = studioState.scale.label,
-                                    icon = Icons.Rounded.Bolt,
-                                    selected = studioState.scale == ScaleFactor.X4,
-                                    onClick = onToggle4xBoost,
-                                    modifier = Modifier.weight(1f),
-                                    testTag = "tile_4x_boost"
-                                )
-                                LiquidGlassFeatureTile(
-                                    title = stringResource(R.string.tile_hd_quality),
-                                    activeLabel = studioState.quality.label,
-                                    icon = Icons.Outlined.Hd,
-                                    selected = studioState.quality == BitrateQuality.ULTRA,
-                                    onClick = onToggleHdQuality,
-                                    modifier = Modifier.weight(1f),
-                                    testTag = "tile_hd_quality"
-                                )
-                                LiquidGlassFeatureTile(
-                                    title = stringResource(R.string.tile_ai_enhancement),
-                                    activeLabel = if (studioState.engine == UpscaleEngine.REAL_ESRGAN_ONNX) "ESRGAN" else "GPU",
-                                    icon = Icons.Rounded.AutoAwesome,
-                                    selected = studioState.engine == UpscaleEngine.REAL_ESRGAN_ONNX,
-                                    enabled = esrganEnabled || gpuFastEnabled,
-                                    onClick = onToggleAiEnhancement,
-                                    modifier = Modifier.weight(1f),
-                                    testTag = "tile_ai_enhancement"
-                                )
-                                LiquidGlassFeatureTile(
-                                    title = stringResource(R.string.tile_fast_processing),
-                                    activeLabel = if (studioState.engine == UpscaleEngine.CLOUD_WORKER) "Cloud" else "Fast",
-                                    icon = Icons.Outlined.Speed,
-                                    selected = studioState.engine == UpscaleEngine.GPU_FAST_AI ||
-                                        studioState.engine == UpscaleEngine.CLOUD_WORKER,
-                                    enabled = gpuFastEnabled || cloudEnabled,
-                                    onClick = onToggleFastProcessing,
-                                    modifier = Modifier.weight(1f),
-                                    testTag = "tile_fast_processing"
-                                )
-                            }
-                        }
-                    }
+                if (isWide) {
+                    WideLandscapeHero(
+                        heroImageUrl = heroImageUrl,
+                        hasBannerAbove = remoteConfig.banner.enabled,
+                        queueCount = queueCount,
+                        studioState = studioState,
+                        esrganEnabled = esrganEnabled,
+                        gpuFastEnabled = gpuFastEnabled,
+                        cloudEnabled = cloudEnabled,
+                        onSelectVideo = { videoPickerLauncher.launch(arrayOf("video/*")) },
+                        onToggle4xBoost = onToggle4xBoost,
+                        onToggleHdQuality = onToggleHdQuality,
+                        onToggleAiEnhancement = onToggleAiEnhancement,
+                        onToggleFastProcessing = onToggleFastProcessing,
+                        onOpenQueue = onOpenQueue,
+                        onOpenSettings = onOpenSettings
+                    )
+                } else {
+                    PortraitFullBleedHero(
+                        heroImageUrl = heroImageUrl,
+                        hasBannerAbove = remoteConfig.banner.enabled,
+                        queueCount = queueCount,
+                        studioState = studioState,
+                        esrganEnabled = esrganEnabled,
+                        gpuFastEnabled = gpuFastEnabled,
+                        cloudEnabled = cloudEnabled,
+                        onSelectVideo = { videoPickerLauncher.launch(arrayOf("video/*")) },
+                        onToggle4xBoost = onToggle4xBoost,
+                        onToggleHdQuality = onToggleHdQuality,
+                        onToggleAiEnhancement = onToggleAiEnhancement,
+                        onToggleFastProcessing = onToggleFastProcessing,
+                        onOpenQueue = onOpenQueue,
+                        onOpenSettings = onOpenSettings
+                    )
                 }
             }
 
             // Loading state while probing selected video metadata
             item {
-                AnimatedVisibility(visible = studioState.isLoadingMetadata) {
-                    LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(18.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                strokeWidth = 2.5.dp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "Reading video metadata...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AnimatedVisibility(
+                        visible = studioState.isLoadingMetadata,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 760.dp)
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(18.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    strokeWidth = 2.5.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "Reading video metadata...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
                     }
                 }
@@ -453,29 +235,38 @@ fun HomeScreen(
 
             // Sleek Liquid Glass Video Job Config Card (revealed after selecting a video)
             item {
-                AnimatedVisibility(
-                    visible = studioState.selectedVideo != null && !studioState.isLoadingMetadata,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    val video = studioState.selectedVideo
-                    if (video != null) {
-                        VideoJobConfigCard(
-                            video = video,
-                            state = studioState,
-                            maxOutputHeight = maxOutputHeight,
-                            esrganEnabled = esrganEnabled,
-                            gpuFastEnabled = gpuFastEnabled,
-                            cloudEnabled = cloudEnabled,
-                            onClear = onClearVideo,
-                            onChangeVideo = { videoPickerLauncher.launch(arrayOf("video/*")) },
-                            onSelectEngine = onSelectEngine,
-                            onSelectScale = onSelectScale,
-                            onSelectProfile = onSelectProfile,
-                            onSelectCodec = onSelectCodec,
-                            onPreviewFrame = { showPreviewDialog = true },
-                            onAddToQueue = onAddToQueue
-                        )
+                    AnimatedVisibility(
+                        visible = studioState.selectedVideo != null && !studioState.isLoadingMetadata,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 760.dp)
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        val video = studioState.selectedVideo
+                        if (video != null) {
+                            VideoJobConfigCard(
+                                video = video,
+                                state = studioState,
+                                maxOutputHeight = maxOutputHeight,
+                                esrganEnabled = esrganEnabled,
+                                gpuFastEnabled = gpuFastEnabled,
+                                cloudEnabled = cloudEnabled,
+                                onClear = onClearVideo,
+                                onChangeVideo = { videoPickerLauncher.launch(arrayOf("video/*")) },
+                                onSelectEngine = onSelectEngine,
+                                onSelectScale = onSelectScale,
+                                onSelectProfile = onSelectProfile,
+                                onSelectCodec = onSelectCodec,
+                                onPreviewFrame = { showPreviewDialog = true },
+                                onAddToQueue = onAddToQueue
+                            )
+                        }
                     }
                 }
             }
@@ -483,56 +274,64 @@ fun HomeScreen(
             // Subtle compact studio hint when no video is selected yet
             if (studioState.selectedVideo == null && !studioState.isLoadingMetadata) {
                 item {
-                    LiquidGlassCard(
+                    Box(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp)
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
+                        LiquidGlassCard(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                .widthIn(max = 760.dp)
+                                .padding(horizontal = 16.dp),
+                            shape = RoundedCornerShape(20.dp)
                         ) {
-                            Box(
+                            Row(
                                 modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
-                                                MaterialTheme.upscaleColors.accentGlow.copy(alpha = 0.24f)
-                                            )
-                                        )
-                                    ),
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Ready for Video Upscaling",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Pick any MP4, MKV, MOV, or WebM video to configure 2x/4x AI enhancement, codec, and queue processing.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            Brush.linearGradient(
+                                                listOf(
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                                                    MaterialTheme.upscaleColors.cyanGlow.copy(alpha = 0.22f)
+                                                )
+                                            )
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.upscaleColors.cyanGlow,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Ready for Video Upscaling",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Pick any MP4, MKV, MOV, or WebM video to configure 2x/4x AI enhancement, codec, and queue processing.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(12.dp)) }
+            item { Spacer(modifier = Modifier.height(10.dp)) }
         }
     }
 
@@ -546,6 +345,492 @@ fun HomeScreen(
             codec = studioState.codec,
             maxOutputHeight = maxOutputHeight,
             onDismiss = { showPreviewDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun PortraitFullBleedHero(
+    heroImageUrl: String,
+    hasBannerAbove: Boolean,
+    queueCount: Int,
+    studioState: StudioConfigState,
+    esrganEnabled: Boolean,
+    gpuFastEnabled: Boolean,
+    cloudEnabled: Boolean,
+    onSelectVideo: () -> Unit,
+    onToggle4xBoost: () -> Unit,
+    onToggleHdQuality: () -> Unit,
+    onToggleAiEnhancement: () -> Unit,
+    onToggleFastProcessing: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    HeroArtworkBackground(
+        remoteHeroUrl = heroImageUrl,
+        imageAlignment = Alignment.TopCenter,
+        bottomScrimOnly = true,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 460.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 460.dp)
+        ) {
+            // Minimal floating top bar (edge-to-edge behind status bar)
+            MinimalFloatingTopBar(
+                queueCount = queueCount,
+                applyStatusBarsPadding = !hasBannerAbove,
+                onOpenQueue = onOpenQueue,
+                onOpenSettings = onOpenSettings
+            )
+
+            // Generous breathing space so the character's eyes, face, and hand remain 100% unobstructed
+            Spacer(modifier = Modifier.height(230.dp))
+
+            // Wordmark, tagline, CTA, 4 feature tiles, and feature pill cleanly over the bottom scrim
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                HeroBrandStack(wordmarkScale = 1.04f)
+                SelectVideoCta(onClick = onSelectVideo)
+                FeatureTilesRow(
+                    studioState = studioState,
+                    esrganEnabled = esrganEnabled,
+                    gpuFastEnabled = gpuFastEnabled,
+                    cloudEnabled = cloudEnabled,
+                    onToggle4xBoost = onToggle4xBoost,
+                    onToggleHdQuality = onToggleHdQuality,
+                    onToggleAiEnhancement = onToggleAiEnhancement,
+                    onToggleFastProcessing = onToggleFastProcessing
+                )
+                LiquidGlassPill(
+                    text = stringResource(R.string.hero_pill_text),
+                    icon = Icons.Outlined.Verified,
+                    tint = MaterialTheme.upscaleColors.cyanGlow
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WideLandscapeHero(
+    heroImageUrl: String,
+    hasBannerAbove: Boolean,
+    queueCount: Int,
+    studioState: StudioConfigState,
+    esrganEnabled: Boolean,
+    gpuFastEnabled: Boolean,
+    cloudEnabled: Boolean,
+    onSelectVideo: () -> Unit,
+    onToggle4xBoost: () -> Unit,
+    onToggleHdQuality: () -> Unit,
+    onToggleAiEnhancement: () -> Unit,
+    onToggleFastProcessing: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .heightIn(min = 460.dp)
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        // Left half: Landscape hero artwork with soft right-edge fade into background
+        HeroArtworkBackground(
+            remoteHeroUrl = heroImageUrl,
+            imageAlignment = Alignment.Center,
+            bottomScrimOnly = false,
+            rightEdgeFade = true,
+            modifier = Modifier
+                .weight(1.05f)
+                .fillMaxHeight()
+                .heightIn(min = 460.dp)
+        ) {
+            // Minimal brand badge in top-left corner
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .then(
+                        if (!hasBannerAbove) {
+                            Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                BrandChip()
+            }
+        }
+
+        // Right half: Clean control deck with zero overlap and zero clipping
+        Column(
+            modifier = Modifier
+                .weight(0.95f)
+                .fillMaxHeight()
+                .then(
+                    if (!hasBannerAbove) {
+                        Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(horizontal = 24.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Minimal top-right action icons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TopBarActionIcons(
+                    queueCount = queueCount,
+                    onOpenQueue = onOpenQueue,
+                    onOpenSettings = onOpenSettings
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 440.dp)
+                    .padding(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                HeroBrandStack(wordmarkScale = 0.96f)
+                SelectVideoCta(onClick = onSelectVideo)
+                FeatureTilesRow(
+                    studioState = studioState,
+                    esrganEnabled = esrganEnabled,
+                    gpuFastEnabled = gpuFastEnabled,
+                    cloudEnabled = cloudEnabled,
+                    onToggle4xBoost = onToggle4xBoost,
+                    onToggleHdQuality = onToggleHdQuality,
+                    onToggleAiEnhancement = onToggleAiEnhancement,
+                    onToggleFastProcessing = onToggleFastProcessing
+                )
+                LiquidGlassPill(
+                    text = stringResource(R.string.hero_pill_text),
+                    icon = Icons.Outlined.Verified,
+                    tint = MaterialTheme.upscaleColors.cyanGlow
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+    }
+}
+
+@Composable
+private fun MinimalFloatingTopBar(
+    queueCount: Int,
+    applyStatusBarsPadding: Boolean,
+    onOpenQueue: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (applyStatusBarsPadding) {
+                    Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                } else {
+                    Modifier
+                }
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BrandChip()
+        Spacer(modifier = Modifier.weight(1f))
+        TopBarActionIcons(
+            queueCount = queueCount,
+            onOpenQueue = onOpenQueue,
+            onOpenSettings = onOpenSettings
+        )
+    }
+}
+
+@Composable
+private fun BrandChip() {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color(0x8A09071A))
+            .border(
+                width = 0.8.dp,
+                color = Color(0xFF7C3AED).copy(alpha = 0.42f),
+                shape = RoundedCornerShape(50)
+            )
+            .padding(start = 6.dp, end = 14.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        AppLauncherIcon(
+            size = 30.dp,
+            cornerRadius = 9.dp,
+            contentDescription = stringResource(R.string.app_name)
+        )
+        Text(
+            text = stringResource(R.string.app_name),
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.2).sp
+            ),
+            color = Color(0xFFF5F3FF),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun TopBarActionIcons(
+    queueCount: Int,
+    onOpenQueue: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        IconButton(
+            onClick = onOpenQueue,
+            modifier = Modifier
+                .testTag("top_bar_queue_button")
+                .clip(CircleShape)
+                .background(Color(0x8A09071A))
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Outlined.Queue,
+                    contentDescription = "Open Upscale Queue",
+                    tint = Color(0xFFF5F3FF),
+                    modifier = Modifier.size(21.dp)
+                )
+                if (queueCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (queueCount > 9) "9+" else queueCount.toString(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = Color(0xFFF5F3FF)
+                        )
+                    }
+                }
+            }
+        }
+        IconButton(
+            onClick = onOpenSettings,
+            modifier = Modifier
+                .testTag("top_bar_settings_button")
+                .clip(CircleShape)
+                .background(Color(0x8A09071A))
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Settings,
+                contentDescription = "Open Settings",
+                tint = Color(0xFFF5F3FF),
+                modifier = Modifier.size(21.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroBrandStack(wordmarkScale: Float) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        UpscaleXWordmark(scale = wordmarkScale)
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(1.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color.Transparent,
+                                MaterialTheme.upscaleColors.cyanGlow.copy(alpha = 0.72f)
+                            )
+                        )
+                    )
+            )
+            Text(
+                text = stringResource(R.string.app_subtitle),
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.6.sp
+                ),
+                color = MaterialTheme.upscaleColors.cyanGlow,
+                maxLines = 1
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(1.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.72f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+        }
+
+        Text(
+            text = stringResource(R.string.app_tagline),
+            style = MaterialTheme.typography.bodySmall.copy(
+                letterSpacing = 0.9.sp
+            ),
+            color = Color(0xFFF5F3FF).copy(alpha = 0.86f)
+        )
+    }
+}
+
+@Composable
+private fun SelectVideoCta(onClick: () -> Unit) {
+    GlowingGradientButton(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(68.dp),
+        shape = RoundedCornerShape(22.dp),
+        testTag = "select_video_button"
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.20f))
+                    .border(1.dp, Color.White.copy(alpha = 0.42f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.select_video_title),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = Color.White
+                )
+                Text(
+                    text = stringResource(R.string.select_video_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.88f)
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FeatureTilesRow(
+    studioState: StudioConfigState,
+    esrganEnabled: Boolean,
+    gpuFastEnabled: Boolean,
+    cloudEnabled: Boolean,
+    onToggle4xBoost: () -> Unit,
+    onToggleHdQuality: () -> Unit,
+    onToggleAiEnhancement: () -> Unit,
+    onToggleFastProcessing: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        LiquidGlassFeatureTile(
+            title = stringResource(R.string.tile_4x_boost),
+            activeLabel = studioState.scale.label,
+            icon = Icons.Rounded.Bolt,
+            selected = studioState.scale == ScaleFactor.X4,
+            onClick = onToggle4xBoost,
+            modifier = Modifier.weight(1f),
+            testTag = "tile_4x_boost"
+        )
+        LiquidGlassFeatureTile(
+            title = stringResource(R.string.tile_hd_quality),
+            activeLabel = studioState.quality.label,
+            icon = Icons.Outlined.Hd,
+            selected = studioState.quality == BitrateQuality.ULTRA,
+            onClick = onToggleHdQuality,
+            modifier = Modifier.weight(1f),
+            testTag = "tile_hd_quality"
+        )
+        LiquidGlassFeatureTile(
+            title = stringResource(R.string.tile_ai_enhancement),
+            activeLabel = if (studioState.engine == UpscaleEngine.REAL_ESRGAN_ONNX) "ESRGAN" else "GPU",
+            icon = Icons.Rounded.AutoAwesome,
+            selected = studioState.engine == UpscaleEngine.REAL_ESRGAN_ONNX,
+            enabled = esrganEnabled || gpuFastEnabled,
+            onClick = onToggleAiEnhancement,
+            modifier = Modifier.weight(1f),
+            testTag = "tile_ai_enhancement"
+        )
+        LiquidGlassFeatureTile(
+            title = stringResource(R.string.tile_fast_processing),
+            activeLabel = if (studioState.engine == UpscaleEngine.CLOUD_WORKER) "Cloud" else "Fast",
+            icon = Icons.Outlined.Speed,
+            selected = studioState.engine == UpscaleEngine.GPU_FAST_AI ||
+                studioState.engine == UpscaleEngine.CLOUD_WORKER,
+            enabled = gpuFastEnabled || cloudEnabled,
+            onClick = onToggleFastProcessing,
+            modifier = Modifier.weight(1f),
+            testTag = "tile_fast_processing"
         )
     }
 }

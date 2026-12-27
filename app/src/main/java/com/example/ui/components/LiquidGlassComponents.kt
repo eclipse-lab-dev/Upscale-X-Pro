@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -139,7 +139,7 @@ fun AppLauncherIcon(
 
 /**
  * GPU-friendly ambient radial glow backdrop matching the active theme.
- * Avoids expensive full-screen blur or per-frame RenderEffect calls.
+ * Midnight Violet-Obsidian uses deep #09071A with neon purple & icy cyan blooms.
  */
 @Composable
 fun AmbientGlowBackground(
@@ -147,15 +147,16 @@ fun AmbientGlowBackground(
     content: @Composable BoxScope.() -> Unit
 ) {
     val bgColor = MaterialTheme.colorScheme.background
-    val primaryGlow = if (MaterialTheme.upscaleColors.isAmoled) {
-        MaterialTheme.upscaleColors.accentGlow.copy(alpha = 0.08f)
+    val isAmoled = MaterialTheme.upscaleColors.isAmoled
+    val primaryGlow = if (isAmoled) {
+        MaterialTheme.upscaleColors.accentGlow.copy(alpha = 0.06f)
     } else {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+        Color(0xFF9333EA).copy(alpha = 0.16f)
     }
-    val secondaryGlow = if (MaterialTheme.upscaleColors.isAmoled) {
+    val secondaryGlow = if (isAmoled) {
         Color.White.copy(alpha = 0.03f)
     } else {
-        MaterialTheme.upscaleColors.accentGlow.copy(alpha = 0.14f)
+        Color(0xFF38BDF8).copy(alpha = 0.09f)
     }
 
     Box(
@@ -166,20 +167,20 @@ fun AmbientGlowBackground(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(primaryGlow, Color.Transparent),
-                        center = Offset(size.width * 0.22f, size.height * 0.08f),
-                        radius = size.maxDimension * 0.58f
+                        center = Offset(size.width * 0.20f, size.height * 0.14f),
+                        radius = size.maxDimension * 0.56f
                     ),
-                    radius = size.maxDimension * 0.58f,
-                    center = Offset(size.width * 0.22f, size.height * 0.08f)
+                    radius = size.maxDimension * 0.56f,
+                    center = Offset(size.width * 0.20f, size.height * 0.14f)
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(secondaryGlow, Color.Transparent),
-                        center = Offset(size.width * 0.88f, size.height * 0.34f),
+                        center = Offset(size.width * 0.86f, size.height * 0.62f),
                         radius = size.maxDimension * 0.48f
                     ),
                     radius = size.maxDimension * 0.48f,
-                    center = Offset(size.width * 0.88f, size.height * 0.34f)
+                    center = Offset(size.width * 0.86f, size.height * 0.62f)
                 )
             },
         content = content
@@ -187,7 +188,7 @@ fun AmbientGlowBackground(
 }
 
 /**
- * Translucent Liquid Glass card with a subtle 1dp border and gentle top highlight gradient.
+ * Translucent Liquid Glass card with subtle violet border and gentle top sheen.
  */
 @Composable
 fun LiquidGlassCard(
@@ -205,7 +206,7 @@ fun LiquidGlassCard(
     val sheen = if (MaterialTheme.upscaleColors.isAmoled) {
         Color.White.copy(alpha = 0.05f)
     } else {
-        Color.White.copy(alpha = 0.07f)
+        Color(0xFFC4B5FD).copy(alpha = 0.07f)
     }
 
     Column(
@@ -230,8 +231,12 @@ fun LiquidGlassPill(
     text: String,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
-    tint: Color = MaterialTheme.colorScheme.secondary,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+    tint: Color = MaterialTheme.upscaleColors.cyanGlow,
+    containerColor: Color = if (MaterialTheme.upscaleColors.isAmoled) {
+        Color(0xC4101010)
+    } else {
+        Color(0xB8161036)
+    },
     borderColor: Color = MaterialTheme.upscaleColors.glassBorder
 ) {
     Row(
@@ -263,6 +268,7 @@ fun LiquidGlassPill(
 
 /**
  * Compact Liquid Glass feature toggle tile used in the 4-column hero row.
+ * Styled with translucent #161036 (72% alpha), violet-blue glowing borders, and lavender-white icons.
  */
 @Composable
 fun LiquidGlassFeatureTile(
@@ -276,41 +282,51 @@ fun LiquidGlassFeatureTile(
     testTag: String = ""
 ) {
     val ext = MaterialTheme.upscaleColors
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            !enabled -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-            selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
-            else -> ext.glassBorder
-        },
-        animationSpec = tween(200),
-        label = "tile_border"
-    )
+    val shape = RoundedCornerShape(16.dp)
+
     val bgColor by animateColorAsState(
         targetValue = when {
             !enabled -> MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
-            selected -> MaterialTheme.colorScheme.primary.copy(alpha = if (ext.isAmoled) 0.18f else 0.22f)
-            else -> ext.glassSurface
+            selected -> if (ext.isAmoled) Color(0xD91E1E1E) else Color(0xCC22154D)
+            else -> ext.tileSurface
         },
         animationSpec = tween(200),
         label = "tile_bg"
     )
-    val iconTint = when {
-        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-        selected -> if (ext.isAmoled) Color.White else MaterialTheme.colorScheme.secondary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
 
-    val shape = RoundedCornerShape(16.dp)
-    val activeBorderBrush = if (selected && enabled) {
-        Brush.linearGradient(
-            colors = listOf(
-                ext.buttonGradientStart.copy(alpha = 0.85f),
-                ext.buttonGradientMid.copy(alpha = 0.90f),
-                ext.cyanGlow.copy(alpha = 0.85f)
+    val borderBrush = when {
+        !enabled -> Brush.linearGradient(
+            listOf(
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
             )
         )
-    } else {
-        null
+        selected && !ext.isAmoled -> Brush.linearGradient(
+            listOf(
+                Color(0xFFC084FC).copy(alpha = 0.90f),
+                Color(0xFF7C3AED).copy(alpha = 0.92f),
+                Color(0xFF38BDF8).copy(alpha = 0.88f)
+            )
+        )
+        selected && ext.isAmoled -> Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.72f), Color(0xFFA855F7).copy(alpha = 0.72f))
+        )
+        !ext.isAmoled -> Brush.linearGradient(
+            listOf(
+                Color(0xFF7C3AED).copy(alpha = 0.50f),
+                Color(0xFF60A5FA).copy(alpha = 0.42f)
+            )
+        )
+        else -> Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.18f))
+        )
+    }
+
+    val iconTint = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+        selected -> Color(0xFFF5F3FF)
+        ext.isAmoled -> Color(0xFFE4E4E7)
+        else -> Color(0xFFDDD6FE) // crisp lavender-white
     }
 
     Column(
@@ -319,32 +335,30 @@ fun LiquidGlassFeatureTile(
             .clip(shape)
             .background(bgColor)
             .then(
-                if (selected && enabled) {
+                if (selected && enabled && !ext.isAmoled) {
                     Modifier.drawBehind {
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    ext.cyanGlow.copy(alpha = 0.18f),
-                                    ext.buttonGradientStart.copy(alpha = 0.08f),
+                                    Color(0xFF9333EA).copy(alpha = 0.28f),
+                                    Color(0xFF38BDF8).copy(alpha = 0.10f),
                                     Color.Transparent
                                 ),
-                                center = Offset(size.width * 0.5f, size.height * 0.25f),
-                                radius = size.maxDimension * 0.85f
+                                center = Offset(size.width * 0.5f, size.height * 0.28f),
+                                radius = size.maxDimension * 0.9f
                             ),
-                            radius = size.maxDimension * 0.85f,
-                            center = Offset(size.width * 0.5f, size.height * 0.25f)
+                            radius = size.maxDimension * 0.9f,
+                            center = Offset(size.width * 0.5f, size.height * 0.28f)
                         )
                     }
                 } else {
                     Modifier
                 }
             )
-            .then(
-                if (activeBorderBrush != null) {
-                    Modifier.border(1.2.dp, activeBorderBrush, shape)
-                } else {
-                    Modifier.border(1.dp, borderColor, shape)
-                }
+            .border(
+                width = if (selected && enabled) 1.25.dp else 1.dp,
+                brush = borderBrush,
+                shape = shape
             )
             .clickable(
                 enabled = enabled,
@@ -363,9 +377,19 @@ fun LiquidGlassFeatureTile(
                 .clip(CircleShape)
                 .background(
                     if (selected && enabled) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                        Brush.linearGradient(
+                            listOf(
+                                Color(0xFF9333EA).copy(alpha = 0.48f),
+                                Color(0xFF38BDF8).copy(alpha = 0.28f)
+                            )
+                        )
                     } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        Brush.linearGradient(
+                            listOf(
+                                Color(0xFF7C3AED).copy(alpha = 0.20f),
+                                Color(0xFF3B82F6).copy(alpha = 0.14f)
+                            )
+                        )
                     }
                 ),
             contentAlignment = Alignment.Center
@@ -383,7 +407,7 @@ fun LiquidGlassFeatureTile(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 10.5.sp
             ),
-            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            color = if (enabled) Color(0xFFF5F3FF) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -392,7 +416,11 @@ fun LiquidGlassFeatureTile(
         Text(
             text = activeLabel,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-            color = if (selected && enabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = when {
+                !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                selected -> ext.cyanGlow
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            },
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -403,14 +431,20 @@ fun LiquidGlassFeatureTile(
 /**
  * Safely renders the hero artwork background:
  * 1) Optional Eclipse Core `hero_image_url` (fetched/cached safely over HTTPS with built-in HttpURLConnection).
- * 2) Local bundled `res/drawable/upscalex_hero_bg` looked up dynamically via `getIdentifier` so the app compiles cleanly before artwork upload.
- * 3) GPU-friendly Obsidian Blue / AMOLED Ghost ambient radial glow fallback when neither asset is available.
+ * 2) Local bundled `res/drawable/upscalex_hero_bg` (plus `drawable-land-nodpi`) looked up dynamically via `getIdentifier`.
+ * 3) GPU-friendly Midnight Violet radial glow fallback when neither asset is available.
+ *
+ * When [bottomScrimOnly] is true, the upper ~55% of the artwork stays completely unobstructed
+ * with a smooth bottom-only fade into the active theme background (`#09071A` / `#000000`).
  */
 @SuppressLint("DiscouragedApi")
 @Composable
 fun HeroArtworkBackground(
     remoteHeroUrl: String = "",
     modifier: Modifier = Modifier,
+    imageAlignment: Alignment = Alignment.Center,
+    bottomScrimOnly: Boolean = true,
+    rightEdgeFade: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val context = LocalContext.current
@@ -439,6 +473,7 @@ fun HeroArtworkBackground(
                     bitmap = remoteBitmap!!,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    alignment = imageAlignment,
                     modifier = Modifier.matchParentSize()
                 )
             }
@@ -447,30 +482,30 @@ fun HeroArtworkBackground(
                     painter = painterResource(id = localResId),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    alignment = imageAlignment,
                     modifier = Modifier.matchParentSize()
                 )
             }
             else -> {
-                // Polished GPU-friendly ambient radial glow fallback before hero artwork is uploaded
                 Box(
                     modifier = Modifier
                         .matchParentSize()
                         .drawBehind {
-                            val topGlow = if (ext.isAmoled) {
-                                ext.accentGlow.copy(alpha = 0.24f)
+                            val violetGlow = if (ext.isAmoled) {
+                                ext.accentGlow.copy(alpha = 0.22f)
                             } else {
-                                Color(0xFF3B82F6).copy(alpha = 0.36f)
+                                Color(0xFF9333EA).copy(alpha = 0.38f)
                             }
-                            val rightGlow = if (ext.isAmoled) {
+                            val blueGlow = if (ext.isAmoled) {
                                 Color.White.copy(alpha = 0.08f)
                             } else {
-                                Color(0xFF6366F1).copy(alpha = 0.32f)
+                                Color(0xFF38BDF8).copy(alpha = 0.26f)
                             }
                             drawRect(
                                 brush = Brush.linearGradient(
                                     colors = listOf(
-                                        if (ext.isAmoled) Color(0xFF06090F) else Color(0xFF0E172A),
-                                        if (ext.isAmoled) Color(0xFF000000) else Color(0xFF0B0F17)
+                                        if (ext.isAmoled) Color(0xFF06040C) else Color(0xFF140B33),
+                                        bgBase
                                     ),
                                     start = Offset.Zero,
                                     end = Offset(size.width, size.height)
@@ -478,49 +513,77 @@ fun HeroArtworkBackground(
                             )
                             drawCircle(
                                 brush = Brush.radialGradient(
-                                    colors = listOf(topGlow, Color.Transparent),
-                                    center = Offset(size.width * 0.50f, size.height * 0.22f),
+                                    colors = listOf(violetGlow, Color.Transparent),
+                                    center = Offset(size.width * 0.45f, size.height * 0.24f),
                                     radius = size.maxDimension * 0.65f
                                 ),
                                 radius = size.maxDimension * 0.65f,
-                                center = Offset(size.width * 0.50f, size.height * 0.22f)
+                                center = Offset(size.width * 0.45f, size.height * 0.24f)
                             )
                             drawCircle(
                                 brush = Brush.radialGradient(
-                                    colors = listOf(rightGlow, Color.Transparent),
-                                    center = Offset(size.width * 0.85f, size.height * 0.50f),
-                                    radius = size.maxDimension * 0.52f
+                                    colors = listOf(blueGlow, Color.Transparent),
+                                    center = Offset(size.width * 0.86f, size.height * 0.48f),
+                                    radius = size.maxDimension * 0.50f
                                 ),
-                                radius = size.maxDimension * 0.52f,
-                                center = Offset(size.width * 0.85f, size.height * 0.50f)
-                            )
-                            // Subtle architectural horizon arc for studio depth
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(Color.Transparent, Color(0xFF60A5FA).copy(alpha = 0.10f), Color.Transparent),
-                                    center = Offset(size.width * 0.18f, size.height * 0.12f),
-                                    radius = size.maxDimension * 0.42f
-                                ),
-                                radius = size.maxDimension * 0.42f,
-                                center = Offset(size.width * 0.18f, size.height * 0.12f)
+                                radius = size.maxDimension * 0.50f,
+                                center = Offset(size.width * 0.86f, size.height * 0.48f)
                             )
                         }
                 )
             }
         }
 
-        // Smooth bottom-weighted dark gradient scrim matching active theme
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to ext.heroScrimTop,
-                        0.48f to ext.heroScrimMid,
-                        1.0f to ext.heroScrimBottom
+        if (rightEdgeFade) {
+            // Soft right-edge horizontal fade into theme background for side-by-side landscape hero
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            0.00f to Color.Transparent,
+                            0.50f to Color.Transparent,
+                            0.78f to bgBase.copy(alpha = 0.68f),
+                            1.00f to bgBase
+                        )
                     )
+            )
+            // Subtle bottom edge blend so there is never a hard horizontal cut below landscape artwork
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.00f to Color.Transparent,
+                            0.72f to Color.Transparent,
+                            1.00f to bgBase
+                        )
+                    )
+            )
+        } else {
+            // Smooth bottom-only gradient scrim melting seamlessly into #09071A / #000000
+            val scrimBrush = if (bottomScrimOnly) {
+                Brush.verticalGradient(
+                    0.00f to Color.Transparent,
+                    0.46f to Color.Transparent,
+                    0.66f to bgBase.copy(alpha = 0.72f),
+                    0.86f to bgBase.copy(alpha = 0.96f),
+                    1.00f to bgBase
                 )
-        )
+            } else {
+                Brush.verticalGradient(
+                    0.0f to ext.heroScrimTop,
+                    0.48f to ext.heroScrimMid,
+                    1.0f to ext.heroScrimBottom
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(scrimBrush)
+            )
+        }
 
         content()
     }
@@ -576,8 +639,8 @@ data class NavTabItem(
 )
 
 /**
- * Liquid Glass bottom navigation bar respecting `WindowInsets.navigationBars`
- * and 48dp minimum touch targets.
+ * Midnight Violet bottom navigation bar (`#0B0820`) with subtle top purple hairline
+ * and a soft radial violet glow pill behind the active icon & label.
  */
 @Composable
 fun LiquidGlassBottomBar(
@@ -587,38 +650,42 @@ fun LiquidGlassBottomBar(
     modifier: Modifier = Modifier
 ) {
     val ext = MaterialTheme.upscaleColors
-    val barBg = if (ext.isAmoled) Color(0xF0080808) else Color(0xEB0E1422)
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(barBg)
-            .border(
-                width = 0.5.dp,
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-            )
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .background(ext.bottomBarSurface)
     ) {
+        // Subtle top purple hairline
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(0.8.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            ext.bottomBarHairline,
+                            ext.bottomBarHairline,
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEach { item ->
                 val isSelected = item.route == selectedRoute
-                val pillColor by animateColorAsState(
-                    targetValue = if (isSelected) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = if (ext.isAmoled) 0.16f else 0.20f)
-                    } else {
-                        Color.Transparent
-                    },
-                    animationSpec = tween(200),
-                    label = "nav_pill_${item.route}"
-                )
                 val tintColor by animateColorAsState(
                     targetValue = if (isSelected) {
-                        if (ext.isAmoled) Color.White else MaterialTheme.colorScheme.secondary
+                        Color(0xFFF5F3FF)
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
@@ -626,53 +693,97 @@ fun LiquidGlassBottomBar(
                     label = "nav_tint_${item.route}"
                 )
 
-                Column(
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .testTag("nav_tab_${item.route}")
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(18.dp))
+                        .then(
+                            if (isSelected) {
+                                Modifier.drawBehind {
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            colors = listOf(
+                                                Color(0xFF9333EA).copy(alpha = if (ext.isAmoled) 0.30f else 0.44f),
+                                                Color(0xFFA855F7).copy(alpha = if (ext.isAmoled) 0.14f else 0.22f),
+                                                Color.Transparent
+                                            ),
+                                            center = Offset(size.width * 0.5f, size.height * 0.5f),
+                                            radius = size.maxDimension * 0.62f
+                                        ),
+                                        radius = size.maxDimension * 0.62f,
+                                        center = Offset(size.width * 0.5f, size.height * 0.5f)
+                                    )
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
                         .clickable(
                             role = Role.Tab,
                             interactionSource = remember { MutableInteractionSource() },
-                            indication = ripple(bounded = true, color = MaterialTheme.colorScheme.primary),
+                            indication = ripple(bounded = true, color = Color(0xFFA855F7)),
                             onClick = { onSelect(item.route) }
                         )
-                        .padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(pillColor)
-                            .padding(horizontal = 16.dp, vertical = 5.dp),
-                        contentAlignment = Alignment.Center
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
-                            contentDescription = item.label,
-                            tint = tintColor,
-                            modifier = Modifier.size(21.dp)
-                        )
-                        if (item.badgeCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .then(
+                                    if (isSelected) {
+                                        Modifier
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    listOf(
+                                                        Color(0xFF9333EA).copy(alpha = if (ext.isAmoled) 0.24f else 0.34f),
+                                                        Color(0xFFA855F7).copy(alpha = if (ext.isAmoled) 0.18f else 0.26f)
+                                                    )
+                                                )
+                                            )
+                                            .border(
+                                                width = 0.8.dp,
+                                                color = Color(0xFFA855F7).copy(alpha = if (ext.isAmoled) 0.40f else 0.55f),
+                                                shape = RoundedCornerShape(50)
+                                            )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
+                                contentDescription = item.label,
+                                tint = if (isSelected && !ext.isAmoled) Color(0xFFF5F3FF) else tintColor,
+                                modifier = Modifier.size(21.dp)
                             )
+                            if (item.badgeCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(ext.cyanGlow)
+                                )
+                            }
                         }
+                        Text(
+                            text = item.label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = tintColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    Text(
-                        text = item.label,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                        ),
-                        color = tintColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }
@@ -680,8 +791,8 @@ fun LiquidGlassBottomBar(
 }
 
 /**
- * Solid opaque modal dialog container obeying UpscaleX Pro Liquid Glass contrast rules:
- * 100% solid `MaterialTheme.colorScheme.surface` fill + 1dp `outline` border + 0.68f black scrim.
+ * Solid opaque modal dialog container obeying UpscaleX Pro contrast rules:
+ * 100% solid `MaterialTheme.colorScheme.surface` (`#130E2B` / `#101010`) + 1dp `outline` border + 0.68f black scrim.
  */
 @Composable
 fun SolidGlassDialog(
@@ -734,7 +845,8 @@ fun SolidGlassDialog(
 }
 
 /**
- * Gradient CTA button used for "Select Video" and "Add to Upscale Queue".
+ * Luminous gradient CTA button (`#9333EA` -> `#6366F1` -> `#3B82F6`)
+ * with glowing 1.5dp border (`#C084FC` -> `#38BDF8`) and subtle purple outer glow.
  */
 @Composable
 fun GlowingGradientButton(
@@ -765,9 +877,8 @@ fun GlowingGradientButton(
     val glowBorder = if (enabled) {
         Brush.horizontalGradient(
             listOf(
-                Color.White.copy(alpha = 0.28f),
-                ext.cyanGlow.copy(alpha = 0.55f),
-                Color.White.copy(alpha = 0.32f)
+                ext.buttonBorderStart,
+                ext.buttonBorderEnd
             )
         )
     } else {
@@ -777,11 +888,23 @@ fun GlowingGradientButton(
     Box(
         modifier = modifier
             .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
+            .then(
+                if (enabled) {
+                    Modifier.shadow(
+                        elevation = 18.dp,
+                        shape = shape,
+                        ambientColor = ext.buttonGlowColor,
+                        spotColor = ext.buttonGlowColor
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .clip(shape)
             .background(brush)
             .then(
                 if (glowBorder != null) {
-                    Modifier.border(width = 1.dp, brush = glowBorder, shape = shape)
+                    Modifier.border(width = 1.5.dp, brush = glowBorder, shape = shape)
                 } else {
                     Modifier.border(
                         width = 1.dp,
