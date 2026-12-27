@@ -1,0 +1,328 @@
+package com.example.data
+
+import com.example.remote.EclipseRemoteConfig
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+
+enum class UpscaleEngine(
+    val id: String,
+    val label: String,
+    val shortLabel: String,
+    val description: String,
+    val featureFlagKey: String
+) {
+    REAL_ESRGAN_ONNX(
+        id = "realesrgan_onnx",
+        label = "Real-ESRGAN AI (ONNX)",
+        shortLabel = "Real-ESRGAN",
+        description = "High-detail neural video restoration",
+        featureFlagKey = EclipseRemoteConfig.FLAG_REALESRGAN_VIDEO_AI
+    ),
+    GPU_FAST_AI(
+        id = "gpu_fast_ai",
+        label = "GPU Fast-AI",
+        shortLabel = "GPU Fast",
+        description = "Low-latency mobile shader enhancement",
+        featureFlagKey = EclipseRemoteConfig.FLAG_GPU_FAST_UPSCALE
+    ),
+    CLOUD_WORKER(
+        id = "cloud_worker",
+        label = "Cloud Worker",
+        shortLabel = "Cloud",
+        description = "Offload heavy 4x jobs to your worker endpoint",
+        featureFlagKey = EclipseRemoteConfig.FLAG_CLOUD_WORKER
+    );
+
+    companion object {
+        fun fromId(id: String?): UpscaleEngine =
+            entries.firstOrNull { it.id == id } ?: REAL_ESRGAN_ONNX
+    }
+}
+
+enum class ScaleFactor(val multiplier: Int, val label: String) {
+    X2(2, "2x"),
+    X4(4, "4x");
+
+    companion object {
+        fun fromMultiplier(m: Int): ScaleFactor = if (m >= 4) X4 else X2
+    }
+}
+
+enum class BitrateQuality(val id: String, val label: String) {
+    HIGH("high", "High"),
+    ULTRA("ultra", "Ultra");
+
+    companion object {
+        fun fromId(id: String?): BitrateQuality =
+            entries.firstOrNull { it.id == id } ?: ULTRA
+    }
+}
+
+enum class ContentProfile(val id: String, val label: String) {
+    LIVE_ACTION("live_action", "Live Action"),
+    ANIME("anime", "Anime"),
+    LOW_LIGHT_DENOISE("low_light_denoise", "Low-Light Denoise");
+
+    companion object {
+        fun fromId(id: String?): ContentProfile =
+            entries.firstOrNull { it.id == id } ?: LIVE_ACTION
+    }
+}
+
+enum class OutputCodec(val id: String, val label: String) {
+    H264("h264", "H.264"),
+    H265("h265", "H.265");
+
+    companion object {
+        fun fromId(id: String?): OutputCodec =
+            entries.firstOrNull { it.id == id } ?: H265
+    }
+}
+
+enum class JobStatus(val id: String, val label: String) {
+    PENDING("pending", "Queued"),
+    PROCESSING("processing", "Processing"),
+    PAUSED("paused", "Paused"),
+    FAILED("failed", "Failed"),
+    CANCELLED("cancelled", "Cancelled");
+
+    companion object {
+        fun fromId(id: String?): JobStatus =
+            entries.firstOrNull { it.id == id } ?: PENDING
+    }
+}
+
+data class SelectedVideoInfo(
+    val uriString: String,
+    val displayName: String,
+    val width: Int,
+    val height: Int,
+    val durationMs: Long,
+    val sizeBytes: Long,
+    val mimeType: String,
+    val rotationDegrees: Int = 0
+) {
+    val effectiveWidth: Int
+        get() = if (rotationDegrees == 90 || rotationDegrees == 270) height else width
+
+    val effectiveHeight: Int
+        get() = if (rotationDegrees == 90 || rotationDegrees == 270) width else height
+
+    fun resolutionLabel(): String {
+        return if (effectiveWidth > 0 && effectiveHeight > 0) {
+            "${effectiveWidth}×${effectiveHeight}"
+        } else {
+            "Unknown res"
+        }
+    }
+
+    fun calculateTargetResolution(scale: ScaleFactor, maxOutputHeight: Int): Pair<Int, Int> {
+        val srcW = effectiveWidth
+        val srcH = effectiveHeight
+        if (srcW <= 0 || srcH <= 0) return Pair(0, 0)
+        var targetW = srcW * scale.multiplier
+        var targetH = srcH * scale.multiplier
+        val safeMaxH = maxOutputHeight.coerceAtLeast(720)
+        if (targetH > safeMaxH) {
+            val ratio = safeMaxH.toDouble() / targetH.toDouble()
+            targetH = safeMaxH
+            targetW = ((targetW * ratio).toInt() / 2) * 2
+        }
+        return Pair(targetW, targetH)
+    }
+
+    fun formattedTargetLabel(scale: ScaleFactor, maxOutputHeight: Int): String {
+        val (tw, th) = calculateTargetResolution(scale, maxOutputHeight)
+        return if (tw > 0 && th > 0) "${tw}×${th}" else "${scale.label} output"
+    }
+}
+
+data class UpscaleJob(
+    val id: String,
+    val uriString: String,
+    val displayName: String,
+    val sourceWidth: Int,
+    val sourceHeight: Int,
+    val targetWidth: Int,
+    val targetHeight: Int,
+    val durationMs: Long,
+    val sourceSizeBytes: Long,
+    val engine: UpscaleEngine,
+    val scale: ScaleFactor,
+    val profile: ContentProfile,
+    val codec: OutputCodec,
+    val quality: BitrateQuality,
+    val status: JobStatus = JobStatus.PENDING,
+    val progress: Float = 0f,
+    val etaLabel: String = "Engine pending",
+    val createdAtMs: Long = System.currentTimeMillis()
+) {
+    fun resolutionBadge(): String {
+        val maxDim = maxOf(targetWidth, targetHeight)
+        return when {
+            maxDim >= 7000 -> "8K"
+            maxDim >= 3600 -> "4K"
+            maxDim >= 2400 -> "2K"
+            maxDim >= 1800 -> "FHD+"
+            else -> scale.label
+        }
+    }
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("uriString", uriString)
+        put("displayName", displayName)
+        put("sourceWidth", sourceWidth)
+        put("sourceHeight", sourceHeight)
+        put("targetWidth", targetWidth)
+        put("targetHeight", targetHeight)
+        put("durationMs", durationMs)
+        put("sourceSizeBytes", sourceSizeBytes)
+        put("engine", engine.id)
+        put("scale", scale.multiplier)
+        put("profile", profile.id)
+        put("codec", codec.id)
+        put("quality", quality.id)
+        put("status", status.id)
+        put("progress", progress.toDouble())
+        put("etaLabel", etaLabel)
+        put("createdAtMs", createdAtMs)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): UpscaleJob = UpscaleJob(
+            id = obj.optString("id"),
+            uriString = obj.optString("uriString"),
+            displayName = obj.optString("displayName", "video.mp4"),
+            sourceWidth = obj.optInt("sourceWidth", 0),
+            sourceHeight = obj.optInt("sourceHeight", 0),
+            targetWidth = obj.optInt("targetWidth", 0),
+            targetHeight = obj.optInt("targetHeight", 0),
+            durationMs = obj.optLong("durationMs", 0L),
+            sourceSizeBytes = obj.optLong("sourceSizeBytes", 0L),
+            engine = UpscaleEngine.fromId(obj.optString("engine")),
+            scale = ScaleFactor.fromMultiplier(obj.optInt("scale", 2)),
+            profile = ContentProfile.fromId(obj.optString("profile")),
+            codec = OutputCodec.fromId(obj.optString("codec")),
+            quality = BitrateQuality.fromId(obj.optString("quality")),
+            status = JobStatus.fromId(obj.optString("status")),
+            progress = obj.optDouble("progress", 0.0).toFloat().coerceIn(0f, 1f),
+            etaLabel = obj.optString("etaLabel", "Ready"),
+            createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis())
+        )
+
+        fun listToJson(jobs: List<UpscaleJob>): String =
+            JSONArray().apply { jobs.forEach { put(it.toJson()) } }.toString()
+
+        fun listFromJson(raw: String?): List<UpscaleJob> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return try {
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        arr.optJSONObject(i)?.let { add(fromJson(it)) }
+                    }
+                }
+            } catch (_: Throwable) {
+                emptyList()
+            }
+        }
+    }
+}
+
+data class CompletedVideo(
+    val id: String,
+    val outputUriString: String,
+    val displayName: String,
+    val width: Int,
+    val height: Int,
+    val scaleLabel: String,
+    val engineLabel: String,
+    val sizeBytes: Long,
+    val durationMs: Long,
+    val completedAtMs: Long = System.currentTimeMillis()
+) {
+    fun resolutionBadge(): String {
+        val maxDim = maxOf(width, height)
+        return when {
+            maxDim >= 7000 -> "8K"
+            maxDim >= 3600 -> "4K"
+            maxDim >= 2400 -> "2K"
+            else -> scaleLabel
+        }
+    }
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("outputUriString", outputUriString)
+        put("displayName", displayName)
+        put("width", width)
+        put("height", height)
+        put("scaleLabel", scaleLabel)
+        put("engineLabel", engineLabel)
+        put("sizeBytes", sizeBytes)
+        put("durationMs", durationMs)
+        put("completedAtMs", completedAtMs)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): CompletedVideo = CompletedVideo(
+            id = obj.optString("id"),
+            outputUriString = obj.optString("outputUriString"),
+            displayName = obj.optString("displayName", "upscaled_video.mp4"),
+            width = obj.optInt("width", 0),
+            height = obj.optInt("height", 0),
+            scaleLabel = obj.optString("scaleLabel", "2x"),
+            engineLabel = obj.optString("engineLabel", "AI"),
+            sizeBytes = obj.optLong("sizeBytes", 0L),
+            durationMs = obj.optLong("durationMs", 0L),
+            completedAtMs = obj.optLong("completedAtMs", System.currentTimeMillis())
+        )
+
+        fun listToJson(items: List<CompletedVideo>): String =
+            JSONArray().apply { items.forEach { put(it.toJson()) } }.toString()
+
+        fun listFromJson(raw: String?): List<CompletedVideo> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return try {
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        arr.optJSONObject(i)?.let { add(fromJson(it)) }
+                    }
+                }
+            } catch (_: Throwable) {
+                emptyList()
+            }
+        }
+    }
+}
+
+object FormatUtils {
+    fun formatFileSize(bytes: Long): String {
+        if (bytes <= 0L) return "Unknown size"
+        val kb = 1024.0
+        val mb = kb * 1024.0
+        val gb = mb * 1024.0
+        return when {
+            bytes >= gb -> String.format(Locale.US, "%.2f GB", bytes / gb)
+            bytes >= mb -> String.format(Locale.US, "%.1f MB", bytes / mb)
+            bytes >= kb -> String.format(Locale.US, "%.0f KB", bytes / kb)
+            else -> "$bytes B"
+        }
+    }
+
+    fun formatDuration(durationMs: Long): String {
+        if (durationMs <= 0L) return "0:00"
+        val totalSeconds = durationMs / 1000L
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (hours > 0L) {
+            String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            String.format(Locale.US, "%d:%02d", minutes, seconds)
+        }
+    }
+}

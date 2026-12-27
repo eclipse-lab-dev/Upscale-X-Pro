@@ -1,0 +1,6 @@
+{
+  "name": "UpscaleX Pro",
+  "description": "Native Android video-only AI upscaling studio with Liquid Glass UI, Eclipse Core remote config, and sideload updates.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
