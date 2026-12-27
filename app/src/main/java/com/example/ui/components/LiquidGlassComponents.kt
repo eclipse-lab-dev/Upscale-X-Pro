@@ -301,17 +301,56 @@ fun LiquidGlassFeatureTile(
     }
 
     val shape = RoundedCornerShape(16.dp)
+    val activeBorderBrush = if (selected && enabled) {
+        Brush.linearGradient(
+            colors = listOf(
+                ext.buttonGradientStart.copy(alpha = 0.85f),
+                ext.buttonGradientMid.copy(alpha = 0.90f),
+                ext.cyanGlow.copy(alpha = 0.85f)
+            )
+        )
+    } else {
+        null
+    }
+
     Column(
         modifier = modifier
             .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
             .clip(shape)
             .background(bgColor)
-            .border(1.dp, borderColor, shape)
+            .then(
+                if (selected && enabled) {
+                    Modifier.drawBehind {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    ext.cyanGlow.copy(alpha = 0.18f),
+                                    ext.buttonGradientStart.copy(alpha = 0.08f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.5f, size.height * 0.25f),
+                                radius = size.maxDimension * 0.85f
+                            ),
+                            radius = size.maxDimension * 0.85f,
+                            center = Offset(size.width * 0.5f, size.height * 0.25f)
+                        )
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .then(
+                if (activeBorderBrush != null) {
+                    Modifier.border(1.2.dp, activeBorderBrush, shape)
+                } else {
+                    Modifier.border(1.dp, borderColor, shape)
+                }
+            )
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
                 interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(color = MaterialTheme.colorScheme.primary),
+                indication = ripple(color = ext.cyanGlow),
                 onClick = onClick
             )
             .padding(horizontal = 6.dp, vertical = 10.dp),
@@ -709,7 +748,11 @@ fun GlowingGradientButton(
     val ext = MaterialTheme.upscaleColors
     val brush = if (enabled) {
         Brush.horizontalGradient(
-            listOf(ext.buttonGradientStart, ext.buttonGradientEnd)
+            listOf(
+                ext.buttonGradientStart,
+                ext.buttonGradientMid,
+                ext.buttonGradientEnd
+            )
         )
     } else {
         Brush.horizontalGradient(
@@ -719,16 +762,33 @@ fun GlowingGradientButton(
             )
         )
     }
+    val glowBorder = if (enabled) {
+        Brush.horizontalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.28f),
+                ext.cyanGlow.copy(alpha = 0.55f),
+                Color.White.copy(alpha = 0.32f)
+            )
+        )
+    } else {
+        null
+    }
 
     Box(
         modifier = modifier
             .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
             .clip(shape)
             .background(brush)
-            .border(
-                width = 1.dp,
-                color = if (enabled) Color.White.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outline,
-                shape = shape
+            .then(
+                if (glowBorder != null) {
+                    Modifier.border(width = 1.dp, brush = glowBorder, shape = shape)
+                } else {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outline,
+                        shape = shape
+                    )
+                }
             )
             .clickable(
                 enabled = enabled,

@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -32,6 +33,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,11 +58,14 @@ import com.example.ui.theme.upscaleColors
 fun QueueScreen(
     jobs: List<UpscaleJob>,
     activeProgress: UpscaleJobProgress?,
+    isIgnoringBatteryOptimizations: Boolean,
+    onRequestBatteryOptimizationSettings: () -> Unit,
     onStartJob: (String) -> Unit,
     onCancelOrRemove: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val hasActiveJob = jobs.any { it.status == JobStatus.PROCESSING }
+    var tipDismissed by rememberSaveable { mutableStateOf(false) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -86,6 +94,71 @@ fun QueueScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            if (hasActiveJob && !isIgnoringBatteryOptimizations && !tipDismissed) {
+                item(key = "battery_opt_tip") {
+                    LiquidGlassCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("queue_battery_tip_banner"),
+                        shape = RoundedCornerShape(18.dp),
+                        borderColor = MaterialTheme.upscaleColors.warning.copy(alpha = 0.55f)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.BatteryAlert,
+                                    contentDescription = "Battery optimization tip",
+                                    tint = MaterialTheme.upscaleColors.warning,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Prevent Background Pause",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Battery optimization is active and may pause long upscales on Android / HyperOS.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { tipDismissed = true },
+                                    modifier = Modifier.testTag("dismiss_battery_tip_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = "Dismiss tip",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onRequestBatteryOptimizationSettings,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("queue_allow_background_button"),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("Allow Background")
+                            }
+                        }
+                    }
                 }
             }
 

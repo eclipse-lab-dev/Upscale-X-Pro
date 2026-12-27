@@ -83,6 +83,7 @@ import com.example.ui.components.HeroArtworkBackground
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassFeatureTile
 import com.example.ui.components.LiquidGlassPill
+import com.example.ui.components.UpscaleXWordmark
 import com.example.ui.theme.upscaleColors
 
 @Composable
@@ -256,26 +257,65 @@ fun HomeScreen(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            // Hero Typography Block
-                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text(
-                                    text = stringResource(R.string.app_name),
-                                    style = MaterialTheme.typography.displaySmall.copy(
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = stringResource(R.string.app_subtitle),
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
+                            // Hero Brand Wordmark Block
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                UpscaleXWordmark(scale = 1.02f)
+
+                                // "— 4x Video Upscaling —" with subtle horizontal accent hairlines
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(1.dp)
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    listOf(
+                                                        Color.Transparent,
+                                                        MaterialTheme.upscaleColors.cyanGlow.copy(alpha = 0.65f)
+                                                    )
+                                                )
+                                            )
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.app_subtitle),
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = 0.6.sp
+                                        ),
+                                        color = MaterialTheme.upscaleColors.cyanGlow,
+                                        maxLines = 1
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(1.dp)
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    listOf(
+                                                        MaterialTheme.upscaleColors.buttonGradientStart.copy(alpha = 0.65f),
+                                                        Color.Transparent
+                                                    )
+                                                )
+                                            )
+                                    )
+                                }
+
                                 Text(
                                     text = stringResource(R.string.app_tagline),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White.copy(alpha = 0.78f)
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        letterSpacing = 0.8.sp
+                                    ),
+                                    color = Color.White.copy(alpha = 0.80f)
                                 )
                             }
 

@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.BatteryAlert
+import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
@@ -74,6 +76,8 @@ fun SettingsScreen(
     remoteConfig: EclipseRemoteConfig,
     eclipseSyncStatus: EclipseSyncStatus,
     modelStates: Map<EsrganModelSpec, ModelDownloadState>,
+    isIgnoringBatteryOptimizations: Boolean,
+    onRequestBatteryOptimizationSettings: () -> Unit,
     onSelectTheme: (UpscaleThemeMode) -> Unit,
     onToggleReduceMotion: (Boolean) -> Unit,
     onToggleAppOpenAnimation: (Boolean) -> Unit,
@@ -307,6 +311,108 @@ fun SettingsScreen(
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+            }
+
+            // Background Processing / Battery Optimization Helper
+            item {
+                SettingsSectionHeader("Background Processing")
+                Spacer(modifier = Modifier.height(8.dp))
+                LiquidGlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_background_processing_card"),
+                    borderColor = if (isIgnoringBatteryOptimizations) {
+                        MaterialTheme.upscaleColors.success.copy(alpha = 0.45f)
+                    } else {
+                        MaterialTheme.upscaleColors.warning.copy(alpha = 0.45f)
+                    }
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        (if (isIgnoringBatteryOptimizations) {
+                                            MaterialTheme.upscaleColors.success
+                                        } else {
+                                            MaterialTheme.upscaleColors.warning
+                                        }).copy(alpha = 0.16f)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isIgnoringBatteryOptimizations) {
+                                        Icons.Outlined.BatteryChargingFull
+                                    } else {
+                                        Icons.Outlined.BatteryAlert
+                                    },
+                                    contentDescription = "Battery optimization status",
+                                    tint = if (isIgnoringBatteryOptimizations) {
+                                        MaterialTheme.upscaleColors.success
+                                    } else {
+                                        MaterialTheme.upscaleColors.warning
+                                    },
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isIgnoringBatteryOptimizations) {
+                                        "Unrestricted (Recommended)"
+                                    } else {
+                                        "Optimized (May pause long upscales)"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (isIgnoringBatteryOptimizations) {
+                                        "UpscaleX Pro can finish long background exports reliably."
+                                    } else {
+                                        "Recommended on Android / HyperOS to prevent background throttling."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        if (!isIgnoringBatteryOptimizations) {
+                            Button(
+                                onClick = onRequestBatteryOptimizationSettings,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("settings_allow_background_button"),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text("Allow Background")
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = onRequestBatteryOptimizationSettings,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("settings_battery_settings_button"),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text("Open Battery Settings")
+                            }
+                        }
                     }
                 }
             }

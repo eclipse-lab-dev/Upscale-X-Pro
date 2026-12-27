@@ -208,21 +208,14 @@ fun LaunchSplashOverlay(
                     },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.5).sp
-                    ),
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+                UpscaleXWordmark(scale = 0.90f)
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = stringResource(R.string.app_subtitle),
                     style = MaterialTheme.typography.titleSmall.copy(
                         letterSpacing = 0.8.sp
                     ),
-                    color = MaterialTheme.colorScheme.secondary
+                    color = MaterialTheme.upscaleColors.cyanGlow
                 )
             }
         }

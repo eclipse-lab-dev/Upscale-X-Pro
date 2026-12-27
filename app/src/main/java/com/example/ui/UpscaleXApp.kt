@@ -1,9 +1,17 @@
 package com.example.ui
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -32,6 +40,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,6 +52,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.UpscaleViewModel
 import com.example.remote.DynamicLabsScreen
@@ -51,6 +63,7 @@ import com.example.remote.EclipseRemoteManager
 import com.example.remote.EclipseSyncStatus
 import com.example.remote.ForceUpdateGate
 import com.example.remote.MaintenanceGate
+import com.example.service.NotificationHelper
 import com.example.ui.components.AmbientGlowBackground
 import com.example.ui.components.LaunchSplashOverlay
 import com.example.ui.components.LiquidGlassBottomBar
@@ -62,6 +75,7 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.UpscaleTheme
 import com.example.updater.AppUpdateChecker
 import com.example.updater.UpdateBottomSheet
+import kotlinx.coroutines.flow.StateFlow
 
 private object Routes {
     const val HOME = "home"
@@ -71,8 +85,13 @@ private object Routes {
 }
 
 @Composable
-fun UpscaleXApp(viewModel: UpscaleViewModel) {
+fun UpscaleXApp(
+    viewModel: UpscaleViewModel,
+    pendingOpenTab: StateFlow<String?>,
+    onConsumePendingOpenTab: () -> Unit
+) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val reduceMotion by viewModel.reduceMotion.collectAsStateWithLifecycle()
@@ -81,9 +100,10 @@ fun UpscaleXApp(viewModel: UpscaleViewModel) {
     val cloudWorkerToken by viewModel.cloudWorkerToken.collectAsStateWithLifecycle()
     val studioState by viewModel.studioState.collectAsStateWithLifecycle()
     val queueJobs by viewModel.queueJobs.collectAsStateWithLifecycle()
-    val historyVideos by viewModel.historyVideos.collectAsStateWithLifecycle()
+    val historyEntries by viewModel.historyEntries.collectAsStateWithLifecycle()
     val modelStates by viewModel.modelStates.collectAsStateWithLifecycle()
     val activeProgress by viewModel.activeProgress.collectAsStateWithLifecycle()
+    val requestedTab by pendingOpenTab.collectAsStateWithLifecycle()
 
     val remoteConfig by EclipseRemoteManager.config.collectAsState()
     val eclipseSyncStatus by EclipseRemoteManager.syncStatus.collectAsState()
@@ -92,6 +112,83 @@ fun UpscaleXApp(viewModel: UpscaleViewModel) {
 
     var currentRoute by rememberSaveable { mutableStateOf(Routes.HOME) }
     var showDynamicLabs by rememberSaveable { mutableStateOf(false) }
+
+    // Track battery optimization status and refresh whenever user returns from Settings
+    var isIgnoringBatteryOpt by remember {
+        mutableStateOf(isBatteryOptimizationIgnored(context))
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isIgnoringBatteryOpt = isBatteryOptimizationIgnored(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Android 13+ runtime POST_NOTIFICATIONS launcher requested once when starting first job
+    var pendingJobAfterPermission by rememberSaveable { mutableStateOf<String?>(null) }
+    var hasPromptedNotificationPermission by rememberSaveable { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        val jobId = pendingJobAfterPermission
+        pendingJobAfterPermission = null
+        if (jobId != null) {
+            viewModel.startJob(jobId)
+        }
+    }
+
+    val startJobWithPermissionCheck: (String) -> Unit = { jobId ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !NotificationHelper.canPostNotifications(context) &&
+            !hasPromptedNotificationPermission
+        ) {
+            hasPromptedNotificationPermission = true
+            pendingJobAfterPermission = jobId
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.startJob(jobId)
+        }
+    }
+
+    val openBatteryOptimizationSettings: () -> Unit = {
+        runCatching {
+            val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }.onFailure {
+            runCatching {
+                val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", context.packageName, null)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(fallback)
+            }.onFailure {
+                viewModel.emitMessage("Unable to open system battery settings.")
+            }
+        }
+    }
+
+    // Handle notification deep-link tab routing (History or Queue)
+    LaunchedEffect(requestedTab) {
+        when (requestedTab) {
+            NotificationHelper.TAB_QUEUE -> {
+                showDynamicLabs = false
+                currentRoute = Routes.QUEUE
+                onConsumePendingOpenTab()
+            }
+            NotificationHelper.TAB_HISTORY -> {
+                showDynamicLabs = false
+                currentRoute = Routes.HISTORY
+                onConsumePendingOpenTab()
+            }
+            null -> Unit
+            else -> onConsumePendingOpenTab()
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -244,23 +341,27 @@ fun UpscaleXApp(viewModel: UpscaleViewModel) {
                                                 onSelectProfile = viewModel::setProfile,
                                                 onSelectCodec = viewModel::setCodec,
                                                 onAddToQueue = {
-                                                    viewModel.addSelectedVideoToQueue()
+                                                    if (viewModel.addSelectedVideoToQueue()) {
+                                                        currentRoute = Routes.QUEUE
+                                                    }
                                                 },
                                                 onOpenQueue = { currentRoute = Routes.QUEUE },
                                                 onOpenSettings = { currentRoute = Routes.SETTINGS }
                                             )
 
                                             Routes.HISTORY -> HistoryScreen(
-                                                items = historyVideos,
-                                                onPlay = viewModel::playCompletedVideo,
-                                                onShare = viewModel::shareCompletedVideo,
+                                                items = historyEntries,
+                                                onPlay = viewModel::playHistoryEntry,
+                                                onShare = viewModel::shareHistoryEntry,
                                                 onDelete = viewModel::deleteHistoryItem
                                             )
 
                                             Routes.QUEUE -> QueueScreen(
                                                 jobs = queueJobs,
                                                 activeProgress = activeProgress,
-                                                onStartJob = viewModel::startJob,
+                                                isIgnoringBatteryOptimizations = isIgnoringBatteryOpt,
+                                                onRequestBatteryOptimizationSettings = openBatteryOptimizationSettings,
+                                                onStartJob = startJobWithPermissionCheck,
                                                 onCancelOrRemove = viewModel::cancelOrRemoveJob
                                             )
 
@@ -273,6 +374,8 @@ fun UpscaleXApp(viewModel: UpscaleViewModel) {
                                                 remoteConfig = remoteConfig,
                                                 eclipseSyncStatus = eclipseSyncStatus,
                                                 modelStates = modelStates,
+                                                isIgnoringBatteryOptimizations = isIgnoringBatteryOpt,
+                                                onRequestBatteryOptimizationSettings = openBatteryOptimizationSettings,
                                                 onSelectTheme = viewModel::setThemeMode,
                                                 onToggleReduceMotion = viewModel::setReduceMotion,
                                                 onToggleAppOpenAnimation = viewModel::setAppOpenAnimation,
@@ -332,4 +435,9 @@ fun UpscaleXApp(viewModel: UpscaleViewModel) {
             )
         }
     }
+}
+
+private fun isBatteryOptimizationIgnored(context: Context): Boolean {
+    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+    return pm.isIgnoringBatteryOptimizations(context.packageName)
 }

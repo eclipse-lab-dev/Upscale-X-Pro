@@ -51,7 +51,9 @@ data class UpscaleExtendedColors(
     val heroScrimMid: Color,
     val heroScrimBottom: Color,
     val buttonGradientStart: Color,
+    val buttonGradientMid: Color,
     val buttonGradientEnd: Color,
+    val cyanGlow: Color,
     val buttonContentColor: Color,
     val success: Color,
     val warning: Color,
@@ -69,8 +71,10 @@ val LocalUpscaleColors = staticCompositionLocalOf {
         heroScrimTop = Color(0x400B0F17),
         heroScrimMid = Color(0x990B0F17),
         heroScrimBottom = Color(0xFA0B0F17),
-        buttonGradientStart = Color(0xFF3B82F6),
-        buttonGradientEnd = Color(0xFF6366F1),
+        buttonGradientStart = Color(0xFF7C3AED),
+        buttonGradientMid = Color(0xFF3B82F6),
+        buttonGradientEnd = Color(0xFF38BDF8),
+        cyanGlow = Color(0xFF38BDF8),
         buttonContentColor = Color(0xFFFFFFFF),
         success = Color(0xFF22C55E),
         warning = Color(0xFFF59E0B),
@@ -268,12 +272,17 @@ fun UpscaleTheme(
         label = "theme_glass_border"
     )
     val buttonStart by animateColorAsState(
-        targetValue = if (isAmoled) Color(0xFF2563EB) else Color(0xFF3B82F6),
+        targetValue = if (isAmoled) Color(0xFF6D28D9) else Color(0xFF7C3AED),
         animationSpec = animSpec,
         label = "theme_btn_start"
     )
+    val buttonMid by animateColorAsState(
+        targetValue = if (isAmoled) Color(0xFF2563EB) else Color(0xFF3B82F6),
+        animationSpec = animSpec,
+        label = "theme_btn_mid"
+    )
     val buttonEnd by animateColorAsState(
-        targetValue = if (isAmoled) Color(0xFF4F46E5) else Color(0xFF6366F1),
+        targetValue = if (isAmoled) Color(0xFF0EA5E9) else Color(0xFF38BDF8),
         animationSpec = animSpec,
         label = "theme_btn_end"
     )
@@ -314,7 +323,9 @@ fun UpscaleTheme(
         heroScrimMid = background.copy(alpha = if (isAmoled) 0.72f else 0.65f),
         heroScrimBottom = background.copy(alpha = 0.98f),
         buttonGradientStart = buttonStart,
+        buttonGradientMid = buttonMid,
         buttonGradientEnd = buttonEnd,
+        cyanGlow = Color(0xFF38BDF8),
         buttonContentColor = Color(0xFFFFFFFF),
         success = Color(0xFF22C55E),
         warning = Color(0xFFF59E0B),

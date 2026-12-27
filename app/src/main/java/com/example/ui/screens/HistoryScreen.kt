@@ -44,21 +44,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.CompletedVideo
 import com.example.data.FormatUtils
+import com.example.data.prefs.HistoryEntry
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.SolidGlassDialog
 import com.example.ui.theme.upscaleColors
 
 @Composable
 fun HistoryScreen(
-    items: List<CompletedVideo>,
-    onPlay: (CompletedVideo) -> Unit,
-    onShare: (CompletedVideo) -> Unit,
+    items: List<HistoryEntry>,
+    onPlay: (HistoryEntry) -> Unit,
+    onShare: (HistoryEntry) -> Unit,
     onDelete: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var pendingDelete by remember { mutableStateOf<CompletedVideo?>(null) }
+    var pendingDelete by remember { mutableStateOf<HistoryEntry?>(null) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -147,7 +147,7 @@ fun HistoryScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Remove \"${target.displayName}\" from your UpscaleX Pro history list?",
+                text = "Delete \"${target.fileName}\" from your history list and Movies/UpscaleXPro/?",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -188,7 +188,7 @@ fun HistoryScreen(
 
 @Composable
 private fun CompletedVideoCard(
-    video: CompletedVideo,
+    video: HistoryEntry,
     onPlay: () -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit
@@ -226,14 +226,24 @@ private fun CompletedVideoCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = video.displayName,
+                        text = video.fileName,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val details = buildString {
+                        if (video.inputResolution.isNotBlank() && video.outputResolution.isNotBlank()) {
+                            append("${video.inputResolution} → ${video.outputResolution}")
+                        } else if (video.outputResolution.isNotBlank()) {
+                            append(video.outputResolution)
+                        } else {
+                            append(video.scale)
+                        }
+                        append(" • ${FormatUtils.formatFileSize(video.fileSizeBytes)} • ${video.engine}")
+                    }
                     Text(
-                        text = "${video.width}×${video.height} • ${FormatUtils.formatFileSize(video.sizeBytes)} • ${video.engineLabel}",
+                        text = details,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -244,13 +254,13 @@ private fun CompletedVideoCard(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(50))
+                        .border(1.dp, MaterialTheme.upscaleColors.cyanGlow.copy(alpha = 0.55f), RoundedCornerShape(50))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = video.resolutionBadge(),
+                        text = video.compactTransitionBadge(),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.secondary
+                        color = MaterialTheme.upscaleColors.cyanGlow
                     )
                 }
             }

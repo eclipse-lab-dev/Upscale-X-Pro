@@ -6,6 +6,9 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.prefs.HistoryEntry
+import com.example.data.prefs.HistoryRepository
+import com.example.data.storage.MediaStoreExporter
 import com.example.engine.EsrganModelSpec
 import com.example.engine.ModelDownloadManager
 import com.example.engine.ModelDownloadState
@@ -14,6 +17,8 @@ import com.example.engine.VideoMetadataExtractor
 import com.example.engine.VideoPipelineOrchestrator
 import com.example.remote.EclipseRemoteConfig
 import com.example.remote.EclipseRemoteManager
+import com.example.service.NotificationHelper
+import com.example.service.VideoUpscaleForegroundService
 import com.example.ui.theme.UpscaleThemeMode
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -43,11 +48,9 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
     private val _studioState = MutableStateFlow(StudioConfigState())
     val studioState: StateFlow<StudioConfigState> = _studioState.asStateFlow()
 
-    private val _queueJobs = MutableStateFlow(UpscaleJob.listFromJson(prefs.getQueueJson()))
-    val queueJobs: StateFlow<List<UpscaleJob>> = _queueJobs.asStateFlow()
-
-    private val _historyVideos = MutableStateFlow(CompletedVideo.listFromJson(prefs.getHistoryJson()))
-    val historyVideos: StateFlow<List<CompletedVideo>> = _historyVideos.asStateFlow()
+    val queueJobs: StateFlow<List<UpscaleJob>> = UpscaleQueueRepository.jobs
+    val activeProgress: StateFlow<UpscaleJobProgress?> = UpscaleQueueRepository.activeProgress
+    val historyEntries: StateFlow<List<HistoryEntry>> = HistoryRepository.entries
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val events: SharedFlow<String> = _events.asSharedFlow()
@@ -59,13 +62,15 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
     val cloudWorkerToken: StateFlow<String> = prefs.cloudWorkerToken
 
     val modelStates: StateFlow<Map<EsrganModelSpec, ModelDownloadState>> = ModelDownloadManager.states
-    val activeProgress: StateFlow<UpscaleJobProgress?> = VideoPipelineOrchestrator.activeProgress
 
-    private var runningJobCoroutine: Job? = null
-    private var runningJobId: String? = null
+    private var fallbackJobCoroutine: Job? = null
+    private var fallbackJobId: String? = null
 
     init {
+        UpscaleQueueRepository.init(application)
+        HistoryRepository.init(application)
         ModelDownloadManager.init(application)
+        NotificationHelper.ensureChannels(application)
     }
 
     fun setThemeMode(mode: UpscaleThemeMode) = prefs.setThemeMode(mode)
@@ -219,32 +224,68 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
             etaLabel = "Ready to start"
         )
 
-        val updated = listOf(job) + _queueJobs.value
-        _queueJobs.value = updated
-        prefs.saveQueueJson(UpscaleJob.listToJson(updated))
+        UpscaleQueueRepository.enqueue(getApplication(), job)
         emitMessage("Added \"${video.displayName}\" to Upscale Queue")
         return true
     }
 
     fun startJob(jobId: String) {
-        if (runningJobId != null) {
+        val app = getApplication<Application>()
+        val job = queueJobs.value.firstOrNull { it.id == jobId } ?: return
+
+        if (job.status == JobStatus.PROCESSING) {
+            emitMessage("This job is already processing.")
+            return
+        }
+
+        val useForegroundService = EclipseRemoteManager.isFlagEnabled(
+            EclipseRemoteConfig.FLAG_BACKGROUND_SERVICE,
+            true
+        )
+
+        if (useForegroundService) {
+            val activeAlready = queueJobs.value.any { it.status == JobStatus.PROCESSING }
+            if (activeAlready) {
+                UpscaleQueueRepository.updateJob(app, jobId) {
+                    it.copy(status = JobStatus.PENDING, progress = 0f, etaLabel = "Queued behind active job")
+                }
+                emitMessage("Job queued to run next in background")
+                return
+            }
+            UpscaleQueueRepository.updateJob(app, jobId) {
+                it.copy(status = JobStatus.PENDING, progress = 0f, etaLabel = "Starting background service...")
+            }
+            runCatching {
+                VideoUpscaleForegroundService.startQueue(app, jobId)
+                emitMessage("Started \"${job.displayName}\" in background")
+            }.onFailure {
+                // Graceful fallback if OS restricts starting the service
+                startJobInProcess(app, job)
+            }
+        } else {
+            startJobInProcess(app, job)
+        }
+    }
+
+    private fun startJobInProcess(app: Application, job: UpscaleJob) {
+        if (fallbackJobId != null) {
             emitMessage("Another job is currently processing. Wait or cancel it first.")
             return
         }
-        val job = _queueJobs.value.firstOrNull { it.id == jobId } ?: return
-        runningJobId = jobId
-        updateJob(jobId) {
+        fallbackJobId = job.id
+        UpscaleQueueRepository.updateJob(app, job.id) {
             it.copy(status = JobStatus.PROCESSING, progress = 0f, etaLabel = "Starting...")
         }
 
-        runningJobCoroutine = viewModelScope.launch {
+        fallbackJobCoroutine = viewModelScope.launch {
             val result = VideoPipelineOrchestrator.executeJob(
-                context = getApplication(),
+                context = app,
                 prefs = prefs,
                 job = job
             ) { progress ->
+                UpscaleQueueRepository.setActiveProgress(progress)
                 val etaStr = buildProgressSummary(progress)
-                updateJob(jobId) {
+                UpscaleQueueRepository.updateJob(app, job.id) {
                     it.copy(
                         status = JobStatus.PROCESSING,
                         progress = progress.progressFraction.coerceIn(0f, 1f),
@@ -253,35 +294,50 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
 
-            runningJobId = null
-            runningJobCoroutine = null
+            fallbackJobId = null
+            fallbackJobCoroutine = null
+            UpscaleQueueRepository.setActiveProgress(null)
 
             val outPath = result.outputPath
             if (result.errorMessage == null && !outPath.isNullOrBlank()) {
-                val outFile = File(outPath)
-                val completed = CompletedVideo(
-                    id = job.id,
-                    outputUriString = Uri.fromFile(outFile).toString(),
-                    displayName = job.displayName,
-                    width = job.targetWidth,
-                    height = job.targetHeight,
-                    scaleLabel = job.scale.label,
-                    engineLabel = job.engine.shortLabel,
-                    sizeBytes = outFile.length(),
-                    durationMs = job.durationMs
+                val export = MediaStoreExporter.exportToGallery(
+                    context = app,
+                    sourceFile = File(outPath),
+                    desiredDisplayName = job.displayName,
+                    scaleLabel = job.scale.label
                 )
-                val nextHistory = listOf(completed) + _historyVideos.value
-                _historyVideos.value = nextHistory
-                prefs.saveHistoryJson(CompletedVideo.listToJson(nextHistory))
+                if (export.success && export.contentUri != null) {
+                    val inRes = if (job.sourceWidth > 0 && job.sourceHeight > 0) {
+                        "${job.sourceWidth}×${job.sourceHeight}"
+                    } else ""
+                    val outRes = if (job.targetWidth > 0 && job.targetHeight > 0) {
+                        "${job.targetWidth}×${job.targetHeight}"
+                    } else job.scale.label
 
-                val nextQueue = _queueJobs.value.filterNot { it.id == jobId }
-                _queueJobs.value = nextQueue
-                prefs.saveQueueJson(UpscaleJob.listToJson(nextQueue))
-
-                emitMessage("Finished upscaling \"${job.displayName}\"")
+                    val entry = HistoryEntry(
+                        id = job.id,
+                        fileName = export.displayFileName.ifBlank { job.displayName },
+                        inputResolution = inRes,
+                        outputResolution = outRes,
+                        scale = job.scale.label,
+                        engine = job.engine.shortLabel,
+                        fileSizeBytes = export.fileSizeBytes,
+                        contentUri = export.contentUri.toString(),
+                        createdAtMillis = System.currentTimeMillis()
+                    )
+                    HistoryRepository.addEntry(app, entry)
+                    UpscaleQueueRepository.removeJob(app, job.id)
+                    emitMessage("Saved \"${entry.fileName}\" to Movies/UpscaleXPro/")
+                } else {
+                    val reason = export.errorMessage ?: "Failed to save video to Movies/UpscaleXPro/"
+                    UpscaleQueueRepository.updateJob(app, job.id) {
+                        it.copy(status = JobStatus.FAILED, progress = 0f, etaLabel = reason)
+                    }
+                    emitMessage(reason)
+                }
             } else {
                 val isCancelled = result.errorMessage.equals("Cancelled", ignoreCase = true)
-                updateJob(jobId) {
+                UpscaleQueueRepository.updateJob(app, job.id) {
                     it.copy(
                         status = if (isCancelled) JobStatus.CANCELLED else JobStatus.FAILED,
                         progress = 0f,
@@ -294,38 +350,33 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun cancelOrRemoveJob(jobId: String) {
-        if (runningJobId == jobId) {
-            VideoPipelineOrchestrator.requestCancel(jobId)
-            runningJobCoroutine?.cancel()
+        val app = getApplication<Application>()
+        val target = queueJobs.value.firstOrNull { it.id == jobId }
+        if (target?.status == JobStatus.PROCESSING) {
+            if (fallbackJobId == jobId) {
+                VideoPipelineOrchestrator.requestCancel(jobId)
+                fallbackJobCoroutine?.cancel()
+            } else {
+                VideoUpscaleForegroundService.cancelCurrent(app)
+            }
             emitMessage("Cancelling active job...")
             return
         }
-        val updated = _queueJobs.value.filterNot { it.id == jobId }
-        _queueJobs.value = updated
-        prefs.saveQueueJson(UpscaleJob.listToJson(updated))
+        UpscaleQueueRepository.removeJob(app, jobId)
         emitMessage("Removed job from queue")
     }
 
     fun deleteHistoryItem(id: String) {
-        val target = _historyVideos.value.firstOrNull { it.id == id }
-        if (target != null && target.outputUriString.startsWith("file://")) {
-            runCatching {
-                val path = Uri.parse(target.outputUriString).path
-                if (path != null) File(path).delete()
-            }
-        }
-        val updated = _historyVideos.value.filterNot { it.id == id }
-        _historyVideos.value = updated
-        prefs.saveHistoryJson(CompletedVideo.listToJson(updated))
+        HistoryRepository.removeEntry(getApplication(), id, deleteUnderlyingMedia = true)
         emitMessage("Removed video from history")
     }
 
-    fun playCompletedVideo(item: CompletedVideo) {
+    fun playHistoryEntry(item: HistoryEntry) {
         val context = getApplication<Application>()
         runCatching {
-            val contentUri = resolveShareableUri(context, item.outputUriString)
+            val contentUri = resolveShareableUri(context, item.contentUri)
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(contentUri, "video/*")
+                setDataAndType(contentUri, "video/mp4")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -335,12 +386,12 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun shareCompletedVideo(item: CompletedVideo) {
+    fun shareHistoryEntry(item: HistoryEntry) {
         val context = getApplication<Application>()
         runCatching {
-            val contentUri = resolveShareableUri(context, item.outputUriString)
+            val contentUri = resolveShareableUri(context, item.contentUri)
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "video/*"
+                type = "video/mp4"
                 putExtra(Intent.EXTRA_STREAM, contentUri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
@@ -366,14 +417,9 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun updateJob(jobId: String, transform: (UpscaleJob) -> UpscaleJob) {
-        val updated = _queueJobs.value.map { if (it.id == jobId) transform(it) else it }
-        _queueJobs.value = updated
-        prefs.saveQueueJson(UpscaleJob.listToJson(updated))
-    }
-
     private fun buildProgressSummary(p: UpscaleJobProgress): String {
         val parts = mutableListOf<String>()
+        parts.add("${(p.progressFraction * 100f).toInt()}%")
         if (p.totalFrames > 0) {
             parts.add("${p.processedFrames}/${p.totalFrames}f")
         }
@@ -381,9 +427,9 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
             parts.add(String.format("%.1f fps", p.fps))
         }
         if (p.etaSeconds > 0L) {
-            parts.add("ETA ${FormatUtils.formatDuration(p.etaSeconds * 1000L)}")
+            parts.add("ETA ${NotificationHelper.formatEta(p.etaSeconds)}")
         }
-        return if (parts.isEmpty()) p.stage else parts.joinToString(" • ")
+        return if (parts.size == 1 && p.stage.isNotBlank()) p.stage else parts.joinToString(" • ")
     }
 
     private fun ensureEnabledEngine(preferred: UpscaleEngine): UpscaleEngine? {
