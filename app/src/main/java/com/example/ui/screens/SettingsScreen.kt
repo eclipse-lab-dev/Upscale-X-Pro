@@ -245,7 +245,10 @@ fun SettingsScreen(
                             )
                         }
                         EsrganModelSpec.entries.forEach { spec ->
-                            val remoteUrl = remoteConfig.remoteVars[spec.remoteVarKey].orEmpty()
+                            val remoteUrl = remoteConfig.remoteVars[spec.remoteVarKey]
+                                .orEmpty()
+                                .trim()
+                                .ifBlank { spec.defaultUrl }
                             val state = modelStates[spec] ?: ModelDownloadState.NotDownloaded
                             ModelDownloadRow(
                                 spec = spec,

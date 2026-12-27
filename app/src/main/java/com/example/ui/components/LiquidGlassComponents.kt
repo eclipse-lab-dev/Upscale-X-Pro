@@ -1,9 +1,7 @@
 package com.example.ui.components
 
 import android.annotation.SuppressLint
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -64,7 +62,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.ui.theme.UpscaleThemeTokens
 import com.example.ui.theme.upscaleColors
@@ -77,8 +74,8 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * Safely renders the app's existing launcher icon (`R.mipmap.ic_launcher`) in Compose,
- * supporting both adaptive icon XML drawables and uploaded PNG/WebP mipmap assets.
+ * Renders the razor-sharp bundled app icon (`R.drawable.ic_launcher_foreground_art`)
+ * inside a rounded clipped container for top bar, LaunchSplashOverlay, and Settings → About.
  */
 @Composable
 fun AppLauncherIcon(
@@ -87,54 +84,15 @@ fun AppLauncherIcon(
     cornerRadius: Dp = 10.dp,
     contentDescription: String = "UpscaleX Pro icon"
 ) {
-    val context = LocalContext.current
-    val iconBitmap: ImageBitmap? = remember(context) {
-        try {
-            val drawable = ContextCompat.getDrawable(context, R.mipmap.ic_launcher)
-                ?: context.packageManager.getApplicationIcon(context.applicationInfo)
-            val px = (drawable.intrinsicWidth.takeIf { it > 0 } ?: 192).coerceAtLeast(144).coerceAtMost(384)
-            val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            drawable.setBounds(0, 0, canvas.width, canvas.height)
-            drawable.draw(canvas)
-            bitmap.asImageBitmap()
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
     val shape = RoundedCornerShape(cornerRadius)
-    if (iconBitmap != null) {
-        Image(
-            bitmap = iconBitmap,
-            contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
-            modifier = modifier
-                .size(size)
-                .clip(shape)
-        )
-    } else {
-        Box(
-            modifier = modifier
-                .size(size)
-                .clip(shape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.upscaleColors.buttonGradientStart,
-                            MaterialTheme.upscaleColors.buttonGradientEnd
-                        )
-                    )
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "UX",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = Color.White
-            )
-        }
-    }
+    Image(
+        painter = painterResource(id = R.drawable.ic_launcher_foreground_art),
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+    )
 }
 
 /**
@@ -451,10 +409,6 @@ fun HeroArtworkBackground(
     val ext = MaterialTheme.upscaleColors
     val bgBase = MaterialTheme.colorScheme.background
 
-    val localResId = remember(context) {
-        context.resources.getIdentifier("upscalex_hero_bg", "drawable", context.packageName)
-    }
-
     var remoteBitmap by remember(remoteHeroUrl) { mutableStateOf<ImageBitmap?>(null) }
 
     LaunchedEffect(remoteHeroUrl) {
@@ -467,71 +421,23 @@ fun HeroArtworkBackground(
     }
 
     Box(modifier = modifier.background(bgBase)) {
-        when {
-            remoteBitmap != null -> {
-                Image(
-                    bitmap = remoteBitmap!!,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    alignment = imageAlignment,
-                    modifier = Modifier.matchParentSize()
-                )
-            }
-            localResId != 0 -> {
-                Image(
-                    painter = painterResource(id = localResId),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    alignment = imageAlignment,
-                    modifier = Modifier.matchParentSize()
-                )
-            }
-            else -> {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .drawBehind {
-                            val violetGlow = if (ext.isAmoled) {
-                                ext.accentGlow.copy(alpha = 0.22f)
-                            } else {
-                                Color(0xFF9333EA).copy(alpha = 0.38f)
-                            }
-                            val blueGlow = if (ext.isAmoled) {
-                                Color.White.copy(alpha = 0.08f)
-                            } else {
-                                Color(0xFF38BDF8).copy(alpha = 0.26f)
-                            }
-                            drawRect(
-                                brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        if (ext.isAmoled) Color(0xFF06040C) else Color(0xFF140B33),
-                                        bgBase
-                                    ),
-                                    start = Offset.Zero,
-                                    end = Offset(size.width, size.height)
-                                )
-                            )
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(violetGlow, Color.Transparent),
-                                    center = Offset(size.width * 0.45f, size.height * 0.24f),
-                                    radius = size.maxDimension * 0.65f
-                                ),
-                                radius = size.maxDimension * 0.65f,
-                                center = Offset(size.width * 0.45f, size.height * 0.24f)
-                            )
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(blueGlow, Color.Transparent),
-                                    center = Offset(size.width * 0.86f, size.height * 0.48f),
-                                    radius = size.maxDimension * 0.50f
-                                ),
-                                radius = size.maxDimension * 0.50f,
-                                center = Offset(size.width * 0.86f, size.height * 0.48f)
-                            )
-                        }
-                )
-            }
+        if (remoteBitmap != null) {
+            Image(
+                bitmap = remoteBitmap!!,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = imageAlignment,
+                modifier = Modifier.matchParentSize()
+            )
+        } else {
+            // Direct static R.drawable reference guarantees R8 never strips upscalex_hero_bg in release APKs
+            Image(
+                painter = painterResource(id = R.drawable.upscalex_hero_bg),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = imageAlignment,
+                modifier = Modifier.matchParentSize()
+            )
         }
 
         if (rightEdgeFade) {

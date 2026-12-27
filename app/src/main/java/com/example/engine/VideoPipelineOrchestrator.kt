@@ -124,18 +124,43 @@ object VideoPipelineOrchestrator {
             // Local Engine pipeline (Real-ESRGAN AI ONNX or GPU Fast-AI)
             val onnxEngine: OnnxRealEsrganEngine? = if (job.engine == UpscaleEngine.REAL_ESRGAN_ONNX) {
                 val spec = EsrganModelSpec.forSelection(job.scale, job.profile)
-                val modelFile = ModelDownloadManager.getDownloadedModelFile(appContext, spec)
+                var modelFile = ModelDownloadManager.getDownloadedModelFile(appContext, spec)
                 if (modelFile == null) {
-                    val failed = UpscaleJobProgress(
-                        jobId = job.id,
-                        stage = "Failed",
-                        progressFraction = 0f,
-                        errorMessage = "${spec.displayName} is not downloaded. Download it in Settings → AI Models or switch to GPU Fast-AI."
-                    )
-                    emit(failed)
-                    return@withContext failed
+                    emit(UpscaleJobProgress(job.id, "Downloading AI model (${spec.displayName})...", 0.01f))
+                    modelFile = ModelDownloadManager.downloadModelBlocking(
+                        context = appContext,
+                        spec = spec,
+                        isCancelled = { cancelFlag.get() }
+                    ) { frac, downloaded, total ->
+                        val mapped = if (frac >= 0f) (0.01f + frac * 0.13f) else 0.05f
+                        val sizeText = if (total > 0L) {
+                            "${ModelDownloadManager.formatMb(downloaded)} / ${ModelDownloadManager.formatMb(total)}"
+                        } else {
+                            ModelDownloadManager.formatMb(downloaded)
+                        }
+                        emit(
+                            UpscaleJobProgress(
+                                jobId = job.id,
+                                stage = "Downloading AI model • $sizeText",
+                                progressFraction = mapped
+                            )
+                        )
+                    }
+                    if (cancelFlag.get()) {
+                        throw InterruptedException("Cancelled by user")
+                    }
+                    if (modelFile == null) {
+                        val failed = UpscaleJobProgress(
+                            jobId = job.id,
+                            stage = "Failed",
+                            progressFraction = 0f,
+                            errorMessage = "Could not download ${spec.displayName}. Check your internet connection or switch to GPU Fast-AI."
+                        )
+                        emit(failed)
+                        return@withContext failed
+                    }
                 }
-                emit(UpscaleJobProgress(job.id, "Loading ${spec.displayName}...", 0.02f))
+                emit(UpscaleJobProgress(job.id, "Loading ${spec.displayName}...", 0.15f))
                 OnnxRealEsrganEngine(modelFile).also { it.initialize() }
             } else {
                 null
@@ -266,17 +291,15 @@ object VideoPipelineOrchestrator {
             val baseMbps = if (job.quality == BitrateQuality.ULTRA) 16.0 else 9.0
             val targetBitrateBps = ((baseMbps * pixelRatio).coerceIn(2.0, maxMbps.toDouble()) * 1_000_000.0).toInt()
 
-            val outMime = if (job.codec == OutputCodec.H265) "video/hevc" else "video/avc"
-            val encFormat = MediaFormat.createVideoFormat(outMime, targetW, targetH).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, targetBitrateBps)
-                setInteger(MediaFormat.KEY_FRAME_RATE, srcFps.toInt().coerceAtLeast(1))
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-            }
-
-            encoder = MediaCodec.createEncoderByType(outMime).apply {
-                configure(encFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            }
+            val preferredMime = if (job.codec == OutputCodec.H265) "video/hevc" else "video/avc"
+            val encResult = createVideoEncoderWithFallback(
+                preferredMime = preferredMime,
+                targetW = targetW,
+                targetH = targetH,
+                targetBitrateBps = targetBitrateBps,
+                fps = srcFps.toInt().coerceIn(1, 60)
+            )
+            encoder = encResult.codec
             val encoderInputSurface = encoder.createInputSurface()
             encoder.start()
 
@@ -569,6 +592,59 @@ object VideoPipelineOrchestrator {
         if (norm == 0) return source
         val matrix = Matrix().apply { postRotate(norm.toFloat()) }
         return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+    }
+
+    private data class EncoderSelection(val codec: MediaCodec, val mime: String)
+
+    /**
+     * Safely initializes a hardware MediaCodec video encoder, falling back from HEVC to H.264
+     * and clamping bitrate if the device rejects an unsupported profile, color format, or bitrate.
+     */
+    private fun createVideoEncoderWithFallback(
+        preferredMime: String,
+        targetW: Int,
+        targetH: Int,
+        targetBitrateBps: Int,
+        fps: Int
+    ): EncoderSelection {
+        val mimes = buildList {
+            add(preferredMime)
+            if (preferredMime != MediaFormat.MIMETYPE_VIDEO_AVC) {
+                add(MediaFormat.MIMETYPE_VIDEO_AVC)
+            }
+        }
+        val bitrateCandidates = listOf(
+            targetBitrateBps.coerceIn(1_500_000, 48_000_000),
+            (targetBitrateBps / 2).coerceIn(1_500_000, 16_000_000),
+            6_000_000
+        ).distinct()
+
+        var lastError: Throwable? = null
+        for (mime in mimes) {
+            for (bitrate in bitrateCandidates) {
+                var candidate: MediaCodec? = null
+                try {
+                    val format = MediaFormat.createVideoFormat(mime, targetW, targetH).apply {
+                        setInteger(
+                            MediaFormat.KEY_COLOR_FORMAT,
+                            MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
+                        )
+                        setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                        setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                    }
+                    candidate = MediaCodec.createEncoderByType(mime)
+                    candidate.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    return EncoderSelection(candidate, mime)
+                } catch (t: Throwable) {
+                    lastError = t
+                    runCatching { candidate?.release() }
+                }
+            }
+        }
+        throw IllegalStateException(
+            "No compatible hardware video encoder found for ${targetW}×${targetH} (${lastError?.localizedMessage ?: "unsupported format"})."
+        )
     }
 
     private const val TIMEOUT_US = 10_000L

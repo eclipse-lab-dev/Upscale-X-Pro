@@ -28,6 +28,7 @@ enum class EsrganModelSpec(
     val displayName: String,
     val fileName: String,
     val remoteVarKey: String,
+    val defaultUrl: String,
     val scaleMultiplier: Int,
     val description: String
 ) {
@@ -36,27 +37,31 @@ enum class EsrganModelSpec(
         displayName = "Real-ESRGAN x2",
         fileName = "realesrgan_x2.onnx",
         remoteVarKey = EclipseRemoteConfig.VAR_ESRGAN_X2_URL,
+        defaultUrl = "https://huggingface.co/fernandotonon/QtMeshEditor-realesrgan-onnx/resolve/main/RealESRGAN_x2plus.onnx",
         scaleMultiplier = 2,
-        description = "Balanced 2x detail restoration for live-action video"
+        description = "Balanced 2x detail restoration for live-action video (~67 MB)"
     ),
     ESRGAN_X4(
         id = "esrgan_x4",
         displayName = "Real-ESRGAN x4",
         fileName = "realesrgan_x4.onnx",
         remoteVarKey = EclipseRemoteConfig.VAR_ESRGAN_X4_URL,
+        defaultUrl = "https://huggingface.co/fernandotonon/QtMeshEditor-realesrgan-onnx/resolve/main/RealESRGAN_x4plus.onnx",
         scaleMultiplier = 4,
-        description = "Maximum 4x neural super-resolution model"
+        description = "Maximum 4x neural super-resolution model (~67 MB)"
     ),
     ESRGAN_ANIME_X4(
         id = "esrgan_anime_x4",
         displayName = "Real-ESRGAN Anime x4",
         fileName = "realesrgan_anime_x4.onnx",
         remoteVarKey = EclipseRemoteConfig.VAR_ESRGAN_ANIME_URL,
+        defaultUrl = "https://huggingface.co/vlad-grig/realesr-general-x4v3-onnx/resolve/main/onnx/model.onnx",
         scaleMultiplier = 4,
-        description = "Crisp line-art & flat-color restoration for anime"
+        description = "Fast mobile 4x model for anime & general video (~4.9 MB)"
     );
 
-    fun resolveUrl(): String = EclipseRemoteManager.getVar(remoteVarKey, "").trim()
+    fun resolveUrl(): String =
+        EclipseRemoteManager.getVar(remoteVarKey, "").trim().ifBlank { defaultUrl }
 
     companion object {
         fun forSelection(scale: ScaleFactor, profile: ContentProfile): EsrganModelSpec {
@@ -248,6 +253,106 @@ object ModelDownloadManager {
             }
         }
         activeJobs[spec.id] = job
+    }
+
+    /**
+     * Suspends to download [spec] directly onto `filesDir/models/` for on-demand upscaling,
+     * keeping Settings UI state synchronized and supporting cancellation via [isCancelled].
+     */
+    fun downloadModelBlocking(
+        context: Context,
+        spec: EsrganModelSpec,
+        isCancelled: () -> Boolean,
+        onProgress: (Float, Long, Long) -> Unit
+    ): File? {
+        getDownloadedModelFile(context, spec)?.let { return it }
+        val url = spec.resolveUrl()
+        if (!url.startsWith("https://")) {
+            updateState(spec, ModelDownloadState.Error("Invalid model URL."))
+            return null
+        }
+
+        val appContext = context.applicationContext
+        val dir = getModelsDir(appContext)
+        val partFile = File(dir, "${spec.fileName}.part")
+        val targetFile = File(dir, spec.fileName)
+
+        return try {
+            if (partFile.exists()) partFile.delete()
+            updateState(spec, ModelDownloadState.Downloading(0f, 0L, 0L))
+            onProgress(0f, 0L, 0L)
+
+            val conn = openFollowingRedirects(url)
+            try {
+                val code = conn.responseCode
+                if (code != HttpURLConnection.HTTP_OK) {
+                    updateState(spec, ModelDownloadState.Error("Download failed (HTTP $code)."))
+                    return null
+                }
+
+                val totalBytes = conn.contentLengthLong.coerceAtLeast(0L)
+                var downloaded = 0L
+                var lastEmit = 0L
+
+                BufferedInputStream(conn.inputStream).use { input ->
+                    FileOutputStream(partFile).use { output ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            if (isCancelled()) throw CancellationException("Cancelled")
+                            val read = input.read(buf)
+                            if (read == -1) break
+                            output.write(buf, 0, read)
+                            downloaded += read
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmit >= 160L || (totalBytes > 0L && downloaded >= totalBytes)) {
+                                lastEmit = now
+                                val frac = if (totalBytes > 0L) {
+                                    (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                                } else {
+                                    -1f
+                                }
+                                updateState(spec, ModelDownloadState.Downloading(frac, downloaded, totalBytes))
+                                onProgress(frac, downloaded, totalBytes)
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+
+                if (downloaded <= MIN_MODEL_BYTES) {
+                    partFile.delete()
+                    updateState(
+                        spec,
+                        ModelDownloadState.Error("Model file too small (${formatMb(downloaded)}).")
+                    )
+                    return null
+                }
+
+                if (targetFile.exists()) targetFile.delete()
+                if (!partFile.renameTo(targetFile)) {
+                    partFile.copyTo(targetFile, overwrite = true)
+                    partFile.delete()
+                }
+                updateState(
+                    spec,
+                    ModelDownloadState.Downloaded(targetFile.absolutePath, targetFile.length())
+                )
+                targetFile
+            } finally {
+                conn.disconnect()
+            }
+        } catch (_: CancellationException) {
+            partFile.delete()
+            updateState(spec, ModelDownloadState.NotDownloaded)
+            null
+        } catch (t: Throwable) {
+            partFile.delete()
+            updateState(
+                spec,
+                ModelDownloadState.Error("Download error: ${t.localizedMessage ?: "Network interrupted"}")
+            )
+            null
+        }
     }
 
     fun cancelDownload(spec: EsrganModelSpec) {

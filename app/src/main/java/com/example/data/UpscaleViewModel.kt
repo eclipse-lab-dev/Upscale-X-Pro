@@ -34,7 +34,7 @@ import java.util.UUID
 data class StudioConfigState(
     val selectedVideo: SelectedVideoInfo? = null,
     val isLoadingMetadata: Boolean = false,
-    val engine: UpscaleEngine = UpscaleEngine.REAL_ESRGAN_ONNX,
+    val engine: UpscaleEngine = UpscaleEngine.GPU_FAST_AI,
     val scale: ScaleFactor = ScaleFactor.X4,
     val quality: BitrateQuality = BitrateQuality.ULTRA,
     val profile: ContentProfile = ContentProfile.LIVE_ACTION,

@@ -1,14 +1,15 @@
 {
   "appId": "upscalexpro",
   "appName": "UpscaleX Pro",
-  "latestVersionName": "1.0.0",
-  "latestVersionCode": 1,
-  "apkUrl": "https://github.com/eclipse-lab-dev/Upscale-X-Pro/releases/download/v1.0.0/UpscaleXPro-v1.0.0.apk",
-  "releaseUrl": "https://github.com/eclipse-lab-dev/Upscale-X-Pro/releases/tag/v1.0.0",
+  "latestVersionName": "1.0.1",
+  "latestVersionCode": 2,
+  "apkUrl": "https://github.com/eclipse-lab-dev/Upscale-X-Pro/releases/download/v1.0.1/UpscaleXPro-v1.0.1.apk",
+  "releaseUrl": "https://github.com/eclipse-lab-dev/Upscale-X-Pro/releases/tag/v1.0.1",
   "releaseNotes": [
-    "Initial UpscaleX Pro v1.0.0 foundation release",
-    "Video-only Liquid Glass Studio with Obsidian Blue & AMOLED Ghost dark themes",
-    "Eclipse Core remote config, feature flags, banners, and sandboxed Dynamic Labs",
-    "Built-in sideload APK updater with certificate & integrity verification"
+    "Fixed hero artwork disappearing in release APK (static resource reference + keep.xml)",
+    "Fixed Android 12+ system splash flashing a cropped square icon before LaunchSplashOverlay",
+    "Added HyperOS-safe adaptive launcher icon with 16% foreground inset",
+    "Added built-in Real-ESRGAN ONNX model URLs so downloads work out of the box",
+    "Defaulted to instant GPU Fast-AI with automatic ONNX download and HEVC-to-H.264 encoder fallback"
   ]
 }
