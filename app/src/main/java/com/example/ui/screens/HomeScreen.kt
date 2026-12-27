@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material.icons.outlined.Hd
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Queue
@@ -46,8 +47,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +77,7 @@ import com.example.data.UpscaleEngine
 import com.example.remote.EclipseRemoteConfig
 import com.example.remote.RemoteBannerCard
 import com.example.ui.components.AppLauncherIcon
+import com.example.ui.components.BeforeAfterPreviewDialog
 import com.example.ui.components.GlowingGradientButton
 import com.example.ui.components.HeroArtworkBackground
 import com.example.ui.components.LiquidGlassCard
@@ -107,9 +114,11 @@ fun HomeScreen(
         }
     }
 
+    var showPreviewDialog by remember { mutableStateOf(false) }
+
     val heroImageUrl = remoteConfig.remoteVars[EclipseRemoteConfig.VAR_HERO_IMAGE_URL].orEmpty()
     val maxOutputHeight = remoteConfig.remoteVars[EclipseRemoteConfig.VAR_MAX_OUTPUT_HEIGHT]
-        ?.toIntOrNull() ?: 4320
+        ?.toIntOrNull() ?: 2160
     val esrganEnabled = remoteConfig.featureFlags[EclipseRemoteConfig.FLAG_REALESRGAN_VIDEO_AI] ?: true
     val gpuFastEnabled = remoteConfig.featureFlags[EclipseRemoteConfig.FLAG_GPU_FAST_UPSCALE] ?: true
     val cloudEnabled = remoteConfig.featureFlags[EclipseRemoteConfig.FLAG_CLOUD_WORKER] ?: true
@@ -424,6 +433,7 @@ fun HomeScreen(
                             onSelectScale = onSelectScale,
                             onSelectProfile = onSelectProfile,
                             onSelectCodec = onSelectCodec,
+                            onPreviewFrame = { showPreviewDialog = true },
                             onAddToQueue = onAddToQueue
                         )
                     }
@@ -485,6 +495,19 @@ fun HomeScreen(
             item { Spacer(modifier = Modifier.height(12.dp)) }
         }
     }
+
+    val selectedForPreview = studioState.selectedVideo
+    if (showPreviewDialog && selectedForPreview != null) {
+        BeforeAfterPreviewDialog(
+            video = selectedForPreview,
+            engine = studioState.engine,
+            scale = studioState.scale,
+            profile = studioState.profile,
+            codec = studioState.codec,
+            maxOutputHeight = maxOutputHeight,
+            onDismiss = { showPreviewDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -501,6 +524,7 @@ private fun VideoJobConfigCard(
     onSelectScale: (ScaleFactor) -> Unit,
     onSelectProfile: (ContentProfile) -> Unit,
     onSelectCodec: (OutputCodec) -> Unit,
+    onPreviewFrame: () -> Unit,
     onAddToQueue: () -> Unit
 ) {
     LiquidGlassCard(
@@ -546,9 +570,18 @@ private fun VideoJobConfigCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${FormatUtils.formatDuration(video.durationMs)} • ${FormatUtils.formatFileSize(video.sizeBytes)}",
+                        text = buildString {
+                            append(FormatUtils.formatDuration(video.durationMs))
+                            append(" • ")
+                            append(FormatUtils.formatFileSize(video.sizeBytes))
+                            append(" • ")
+                            append(video.fpsLabel())
+                            append(if (video.hasAudio) " • Audio" else " • No audio")
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 IconButton(
@@ -599,7 +632,7 @@ private fun VideoJobConfigCard(
                         color = MaterialTheme.colorScheme.secondary
                     )
                     Text(
-                        text = video.formattedTargetLabel(state.scale, maxOutputHeight),
+                        text = video.formattedTargetLabel(state.scale, maxOutputHeight, state.codec),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.secondary
                     )
@@ -721,6 +754,28 @@ private fun VideoJobConfigCard(
                         )
                     }
                 }
+            }
+
+            // Before / After Frame Preview action
+            OutlinedButton(
+                onClick = onPreviewFrame,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("preview_frame_button"),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Compare,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Preview Frame (Before / After)",
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
 
             // Primary Action: Add to Upscale Queue

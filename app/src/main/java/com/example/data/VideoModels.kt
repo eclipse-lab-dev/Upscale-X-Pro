@@ -101,7 +101,14 @@ data class SelectedVideoInfo(
     val durationMs: Long,
     val sizeBytes: Long,
     val mimeType: String,
-    val rotationDegrees: Int = 0
+    val rotationDegrees: Int = 0,
+    val frameRate: Float = 30f,
+    val hasAudio: Boolean = false,
+    val audioMimeType: String = "",
+    val maxAvcWidth: Int = 4096,
+    val maxAvcHeight: Int = 2160,
+    val maxHevcWidth: Int = 4096,
+    val maxHevcHeight: Int = 2160
 ) {
     val effectiveWidth: Int
         get() = if (rotationDegrees == 90 || rotationDegrees == 270) height else width
@@ -117,24 +124,64 @@ data class SelectedVideoInfo(
         }
     }
 
-    fun calculateTargetResolution(scale: ScaleFactor, maxOutputHeight: Int): Pair<Int, Int> {
+    fun fpsLabel(): String {
+        return if (frameRate > 0f) {
+            if (frameRate % 1f < 0.05f) "${frameRate.toInt()} fps"
+            else String.format(Locale.US, "%.1f fps", frameRate)
+        } else {
+            "30 fps"
+        }
+    }
+
+    fun maxEncoderResolution(codec: OutputCodec): Pair<Int, Int> {
+        return if (codec == OutputCodec.H265) Pair(maxHevcWidth, maxHevcHeight)
+        else Pair(maxAvcWidth, maxAvcHeight)
+    }
+
+    fun calculateTargetResolution(
+        scale: ScaleFactor,
+        maxOutputHeight: Int,
+        codec: OutputCodec = OutputCodec.H265
+    ): Pair<Int, Int> {
         val srcW = effectiveWidth
         val srcH = effectiveHeight
         if (srcW <= 0 || srcH <= 0) return Pair(0, 0)
+
         var targetW = srcW * scale.multiplier
         var targetH = srcH * scale.multiplier
-        val safeMaxH = maxOutputHeight.coerceAtLeast(720)
+
+        val (encMaxW, encMaxH) = maxEncoderResolution(codec)
+        val safeMaxH = minOf(maxOutputHeight.coerceAtLeast(360), encMaxH.coerceAtLeast(360))
+        val safeMaxW = encMaxW.coerceAtLeast(360)
+
         if (targetH > safeMaxH) {
             val ratio = safeMaxH.toDouble() / targetH.toDouble()
             targetH = safeMaxH
-            targetW = ((targetW * ratio).toInt() / 2) * 2
+            targetW = (targetW * ratio).toInt()
         }
+        if (targetW > safeMaxW) {
+            val ratio = safeMaxW.toDouble() / targetW.toDouble()
+            targetW = safeMaxW
+            targetH = (targetH * ratio).toInt()
+        }
+
+        // Align strictly to multiples of 16 so hardware MediaCodec encoders never fail
+        targetW = alignTo16(targetW).coerceAtLeast(16)
+        targetH = alignTo16(targetH).coerceAtLeast(16)
         return Pair(targetW, targetH)
     }
 
-    fun formattedTargetLabel(scale: ScaleFactor, maxOutputHeight: Int): String {
-        val (tw, th) = calculateTargetResolution(scale, maxOutputHeight)
+    fun formattedTargetLabel(
+        scale: ScaleFactor,
+        maxOutputHeight: Int,
+        codec: OutputCodec = OutputCodec.H265
+    ): String {
+        val (tw, th) = calculateTargetResolution(scale, maxOutputHeight, codec)
         return if (tw > 0 && th > 0) "${tw}×${th}" else "${scale.label} output"
+    }
+
+    companion object {
+        fun alignTo16(value: Int): Int = ((value + 8) / 16) * 16
     }
 }
 

@@ -21,10 +21,15 @@
 -keep class org.json.** { *; }
 -dontwarn org.json.**
 
-# Eclipse Core & Updater models
+# Eclipse Core, Updater, Data & Engine models
 -keep class com.example.remote.** { *; }
 -keep class com.example.updater.** { *; }
 -keep class com.example.data.** { *; }
+-keep class com.example.engine.** { *; }
+
+# ONNX Runtime Android (preserve JNI bindings under R8)
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
 
 # FileProvider & AndroidX Core
 -keep class androidx.core.content.FileProvider { *; }

@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
@@ -28,6 +30,8 @@ import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -49,6 +53,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.engine.EsrganModelSpec
+import com.example.engine.ModelDownloadManager
+import com.example.engine.ModelDownloadState
 import com.example.remote.EclipseRemoteConfig
 import com.example.remote.EclipseSyncStatus
 import com.example.ui.components.AppLauncherIcon
@@ -66,10 +73,14 @@ fun SettingsScreen(
     cloudWorkerToken: String,
     remoteConfig: EclipseRemoteConfig,
     eclipseSyncStatus: EclipseSyncStatus,
+    modelStates: Map<EsrganModelSpec, ModelDownloadState>,
     onSelectTheme: (UpscaleThemeMode) -> Unit,
     onToggleReduceMotion: (Boolean) -> Unit,
     onToggleAppOpenAnimation: (Boolean) -> Unit,
     onSaveCloudWorker: (String, String) -> Unit,
+    onDownloadModel: (EsrganModelSpec) -> Unit,
+    onCancelModelDownload: (EsrganModelSpec) -> Unit,
+    onDeleteModel: (EsrganModelSpec) -> Unit,
     onOpenDynamicLabs: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onRefreshEclipseCore: () -> Unit,
@@ -77,9 +88,6 @@ fun SettingsScreen(
 ) {
     var showCloudDialog by remember { mutableStateOf(false) }
 
-    val x2Configured = !remoteConfig.remoteVars[EclipseRemoteConfig.VAR_ESRGAN_X2_URL].isNullOrBlank()
-    val x4Configured = !remoteConfig.remoteVars[EclipseRemoteConfig.VAR_ESRGAN_X4_URL].isNullOrBlank()
-    val animeConfigured = !remoteConfig.remoteVars[EclipseRemoteConfig.VAR_ESRGAN_ANIME_URL].isNullOrBlank()
     val effectiveCloudUrl = cloudWorkerUrl.ifBlank {
         remoteConfig.remoteVars[EclipseRemoteConfig.VAR_CLOUD_API_URL].orEmpty()
     }
@@ -232,9 +240,18 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        ModelSlotRow("Real-ESRGAN x2", if (x2Configured) "Remote URL ready" else "Pending engine setup")
-                        ModelSlotRow("Real-ESRGAN x4", if (x4Configured) "Remote URL ready" else "Pending engine setup")
-                        ModelSlotRow("Real-ESRGAN Anime", if (animeConfigured) "Remote URL ready" else "Pending engine setup")
+                        EsrganModelSpec.entries.forEach { spec ->
+                            val remoteUrl = remoteConfig.remoteVars[spec.remoteVarKey].orEmpty()
+                            val state = modelStates[spec] ?: ModelDownloadState.NotDownloaded
+                            ModelDownloadRow(
+                                spec = spec,
+                                remoteUrlConfigured = remoteUrl.startsWith("https://"),
+                                state = state,
+                                onDownload = { onDownloadModel(spec) },
+                                onCancel = { onCancelModelDownload(spec) },
+                                onDelete = { onDeleteModel(spec) }
+                            )
+                        }
                     }
                 }
             }
@@ -538,26 +555,127 @@ private fun SettingsSwitchRow(
 }
 
 @Composable
-private fun ModelSlotRow(name: String, status: String) {
-    Row(
+private fun ModelDownloadRow(
+    spec: EsrganModelSpec,
+    remoteUrlConfigured: Boolean,
+    state: ModelDownloadState,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f))
             .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            text = name,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            text = status,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = spec.displayName,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                val statusText = when (state) {
+                    ModelDownloadState.NotDownloaded -> if (remoteUrlConfigured) {
+                        "Ready to download"
+                    } else {
+                        "URL not set in Eclipse Core (${spec.remoteVarKey})"
+                    }
+                    is ModelDownloadState.Downloading -> {
+                        if (state.totalBytes > 0L) {
+                            "Downloading ${ModelDownloadManager.formatMb(state.downloadedBytes)} / ${ModelDownloadManager.formatMb(state.totalBytes)}"
+                        } else {
+                            "Downloading ${ModelDownloadManager.formatMb(state.downloadedBytes)}"
+                        }
+                    }
+                    is ModelDownloadState.Downloaded -> "Downloaded • ${ModelDownloadManager.formatMb(state.sizeBytes)}"
+                    is ModelDownloadState.Error -> state.message
+                }
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = when (state) {
+                        is ModelDownloadState.Downloaded -> MaterialTheme.upscaleColors.success
+                        is ModelDownloadState.Error -> MaterialTheme.upscaleColors.errorAccent
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+
+            when (state) {
+                is ModelDownloadState.Downloading -> {
+                    OutlinedButton(
+                        onClick = onCancel,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("cancel_model_${spec.id}"),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Cancel")
+                    }
+                }
+                is ModelDownloadState.Downloaded -> {
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.testTag("delete_model_${spec.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = "Delete ${spec.displayName}",
+                            tint = MaterialTheme.upscaleColors.errorAccent
+                        )
+                    }
+                }
+                else -> {
+                    OutlinedButton(
+                        onClick = onDownload,
+                        enabled = remoteUrlConfigured,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("download_model_${spec.id}"),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.size(4.dp))
+                        Text("Download")
+                    }
+                }
+            }
+        }
+
+        if (state is ModelDownloadState.Downloading) {
+            if (state.progress >= 0f) {
+                LinearProgressIndicator(
+                    progress = { state.progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.background
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.background
+                )
+            }
+        }
     }
 }
 

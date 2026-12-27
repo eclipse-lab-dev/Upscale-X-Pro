@@ -3,11 +3,19 @@ package com.example.data
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.engine.EsrganModelSpec
+import com.example.engine.ModelDownloadManager
+import com.example.engine.ModelDownloadState
+import com.example.engine.UpscaleJobProgress
+import com.example.engine.VideoMetadataExtractor
+import com.example.engine.VideoPipelineOrchestrator
 import com.example.remote.EclipseRemoteConfig
 import com.example.remote.EclipseRemoteManager
 import com.example.ui.theme.UpscaleThemeMode
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -15,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.UUID
 
 data class StudioConfigState(
@@ -49,6 +58,16 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
     val cloudWorkerUrl: StateFlow<String> = prefs.cloudWorkerUrl
     val cloudWorkerToken: StateFlow<String> = prefs.cloudWorkerToken
 
+    val modelStates: StateFlow<Map<EsrganModelSpec, ModelDownloadState>> = ModelDownloadManager.states
+    val activeProgress: StateFlow<UpscaleJobProgress?> = VideoPipelineOrchestrator.activeProgress
+
+    private var runningJobCoroutine: Job? = null
+    private var runningJobId: String? = null
+
+    init {
+        ModelDownloadManager.init(application)
+    }
+
     fun setThemeMode(mode: UpscaleThemeMode) = prefs.setThemeMode(mode)
     fun setReduceMotion(enabled: Boolean) = prefs.setReduceMotion(enabled)
     fun setAppOpenAnimation(enabled: Boolean) = prefs.setAppOpenAnimation(enabled)
@@ -57,9 +76,22 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
         emitMessage("Cloud Worker settings saved")
     }
 
+    // AI Model Manager actions
+    fun downloadModel(spec: EsrganModelSpec) {
+        ModelDownloadManager.startDownload(getApplication(), spec)
+    }
+
+    fun cancelModelDownload(spec: EsrganModelSpec) {
+        ModelDownloadManager.cancelDownload(spec)
+    }
+
+    fun deleteModel(spec: EsrganModelSpec) {
+        ModelDownloadManager.deleteModel(getApplication(), spec)
+        emitMessage("Removed ${spec.displayName}")
+    }
+
     fun onVideoPicked(uri: Uri) {
         val context = getApplication<Application>()
-        // Persist read access where supported by the document provider
         runCatching {
             context.contentResolver.takePersistableUriPermission(
                 uri,
@@ -68,7 +100,7 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             _studioState.value = _studioState.value.copy(isLoadingMetadata = true)
-            val info = VideoMetadataHelper.extract(context, uri)
+            val info = VideoMetadataExtractor.extract(context, uri)
             if (info == null) {
                 _studioState.value = _studioState.value.copy(isLoadingMetadata = false)
                 emitMessage("Please choose a valid video file.")
@@ -159,8 +191,8 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
     fun addSelectedVideoToQueue(): Boolean {
         val state = _studioState.value
         val video = state.selectedVideo ?: return false
-        val maxHeight = EclipseRemoteManager.getIntVar(EclipseRemoteConfig.VAR_MAX_OUTPUT_HEIGHT, 4320)
-        val (targetW, targetH) = video.calculateTargetResolution(state.scale, maxHeight)
+        val maxHeight = EclipseRemoteManager.getIntVar(EclipseRemoteConfig.VAR_MAX_OUTPUT_HEIGHT, 2160)
+        val (targetW, targetH) = video.calculateTargetResolution(state.scale, maxHeight, state.codec)
 
         val effectiveEngine = ensureEnabledEngine(state.engine) ?: run {
             emitMessage("All upscaling engines are currently disabled remotely.")
@@ -184,7 +216,7 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
             quality = state.quality,
             status = JobStatus.PENDING,
             progress = 0f,
-            etaLabel = "Queued — ready for processing engine"
+            etaLabel = "Ready to start"
         )
 
         val updated = listOf(job) + _queueJobs.value
@@ -194,7 +226,80 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
         return true
     }
 
+    fun startJob(jobId: String) {
+        if (runningJobId != null) {
+            emitMessage("Another job is currently processing. Wait or cancel it first.")
+            return
+        }
+        val job = _queueJobs.value.firstOrNull { it.id == jobId } ?: return
+        runningJobId = jobId
+        updateJob(jobId) {
+            it.copy(status = JobStatus.PROCESSING, progress = 0f, etaLabel = "Starting...")
+        }
+
+        runningJobCoroutine = viewModelScope.launch {
+            val result = VideoPipelineOrchestrator.executeJob(
+                context = getApplication(),
+                prefs = prefs,
+                job = job
+            ) { progress ->
+                val etaStr = buildProgressSummary(progress)
+                updateJob(jobId) {
+                    it.copy(
+                        status = JobStatus.PROCESSING,
+                        progress = progress.progressFraction.coerceIn(0f, 1f),
+                        etaLabel = etaStr
+                    )
+                }
+            }
+
+            runningJobId = null
+            runningJobCoroutine = null
+
+            val outPath = result.outputPath
+            if (result.errorMessage == null && !outPath.isNullOrBlank()) {
+                val outFile = File(outPath)
+                val completed = CompletedVideo(
+                    id = job.id,
+                    outputUriString = Uri.fromFile(outFile).toString(),
+                    displayName = job.displayName,
+                    width = job.targetWidth,
+                    height = job.targetHeight,
+                    scaleLabel = job.scale.label,
+                    engineLabel = job.engine.shortLabel,
+                    sizeBytes = outFile.length(),
+                    durationMs = job.durationMs
+                )
+                val nextHistory = listOf(completed) + _historyVideos.value
+                _historyVideos.value = nextHistory
+                prefs.saveHistoryJson(CompletedVideo.listToJson(nextHistory))
+
+                val nextQueue = _queueJobs.value.filterNot { it.id == jobId }
+                _queueJobs.value = nextQueue
+                prefs.saveQueueJson(UpscaleJob.listToJson(nextQueue))
+
+                emitMessage("Finished upscaling \"${job.displayName}\"")
+            } else {
+                val isCancelled = result.errorMessage.equals("Cancelled", ignoreCase = true)
+                updateJob(jobId) {
+                    it.copy(
+                        status = if (isCancelled) JobStatus.CANCELLED else JobStatus.FAILED,
+                        progress = 0f,
+                        etaLabel = result.errorMessage ?: "Failed"
+                    )
+                }
+                emitMessage(result.errorMessage ?: "Upscaling failed")
+            }
+        }
+    }
+
     fun cancelOrRemoveJob(jobId: String) {
+        if (runningJobId == jobId) {
+            VideoPipelineOrchestrator.requestCancel(jobId)
+            runningJobCoroutine?.cancel()
+            emitMessage("Cancelling active job...")
+            return
+        }
         val updated = _queueJobs.value.filterNot { it.id == jobId }
         _queueJobs.value = updated
         prefs.saveQueueJson(UpscaleJob.listToJson(updated))
@@ -202,6 +307,13 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun deleteHistoryItem(id: String) {
+        val target = _historyVideos.value.firstOrNull { it.id == id }
+        if (target != null && target.outputUriString.startsWith("file://")) {
+            runCatching {
+                val path = Uri.parse(target.outputUriString).path
+                if (path != null) File(path).delete()
+            }
+        }
         val updated = _historyVideos.value.filterNot { it.id == id }
         _historyVideos.value = updated
         prefs.saveHistoryJson(CompletedVideo.listToJson(updated))
@@ -211,8 +323,9 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
     fun playCompletedVideo(item: CompletedVideo) {
         val context = getApplication<Application>()
         runCatching {
+            val contentUri = resolveShareableUri(context, item.outputUriString)
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(Uri.parse(item.outputUriString), "video/*")
+                setDataAndType(contentUri, "video/*")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -225,9 +338,10 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
     fun shareCompletedVideo(item: CompletedVideo) {
         val context = getApplication<Application>()
         runCatching {
+            val contentUri = resolveShareableUri(context, item.outputUriString)
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "video/*"
-                putExtra(Intent.EXTRA_STREAM, Uri.parse(item.outputUriString))
+                putExtra(Intent.EXTRA_STREAM, contentUri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             val chooser = Intent.createChooser(shareIntent, "Share upscaled video").apply {
@@ -237,6 +351,39 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
         }.onFailure {
             emitMessage("Unable to share this video.")
         }
+    }
+
+    private fun resolveShareableUri(context: Application, uriString: String): Uri {
+        val parsed = Uri.parse(uriString)
+        return if (parsed.scheme == "file" && parsed.path != null) {
+            FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                File(parsed.path!!)
+            )
+        } else {
+            parsed
+        }
+    }
+
+    private fun updateJob(jobId: String, transform: (UpscaleJob) -> UpscaleJob) {
+        val updated = _queueJobs.value.map { if (it.id == jobId) transform(it) else it }
+        _queueJobs.value = updated
+        prefs.saveQueueJson(UpscaleJob.listToJson(updated))
+    }
+
+    private fun buildProgressSummary(p: UpscaleJobProgress): String {
+        val parts = mutableListOf<String>()
+        if (p.totalFrames > 0) {
+            parts.add("${p.processedFrames}/${p.totalFrames}f")
+        }
+        if (p.fps > 0.1f) {
+            parts.add(String.format("%.1f fps", p.fps))
+        }
+        if (p.etaSeconds > 0L) {
+            parts.add("ETA ${FormatUtils.formatDuration(p.etaSeconds * 1000L)}")
+        }
+        return if (parts.isEmpty()) p.stage else parts.joinToString(" • ")
     }
 
     private fun ensureEnabledEngine(preferred: UpscaleEngine): UpscaleEngine? {

@@ -82,6 +82,8 @@ fun UpscaleXApp(viewModel: UpscaleViewModel) {
     val studioState by viewModel.studioState.collectAsStateWithLifecycle()
     val queueJobs by viewModel.queueJobs.collectAsStateWithLifecycle()
     val historyVideos by viewModel.historyVideos.collectAsStateWithLifecycle()
+    val modelStates by viewModel.modelStates.collectAsStateWithLifecycle()
+    val activeProgress by viewModel.activeProgress.collectAsStateWithLifecycle()
 
     val remoteConfig by EclipseRemoteManager.config.collectAsState()
     val eclipseSyncStatus by EclipseRemoteManager.syncStatus.collectAsState()
@@ -257,6 +259,8 @@ fun UpscaleXApp(viewModel: UpscaleViewModel) {
 
                                             Routes.QUEUE -> QueueScreen(
                                                 jobs = queueJobs,
+                                                activeProgress = activeProgress,
+                                                onStartJob = viewModel::startJob,
                                                 onCancelOrRemove = viewModel::cancelOrRemoveJob
                                             )
 
@@ -268,10 +272,14 @@ fun UpscaleXApp(viewModel: UpscaleViewModel) {
                                                 cloudWorkerToken = cloudWorkerToken,
                                                 remoteConfig = remoteConfig,
                                                 eclipseSyncStatus = eclipseSyncStatus,
+                                                modelStates = modelStates,
                                                 onSelectTheme = viewModel::setThemeMode,
                                                 onToggleReduceMotion = viewModel::setReduceMotion,
                                                 onToggleAppOpenAnimation = viewModel::setAppOpenAnimation,
                                                 onSaveCloudWorker = viewModel::setCloudWorkerConfig,
+                                                onDownloadModel = viewModel::downloadModel,
+                                                onCancelModelDownload = viewModel::cancelModelDownload,
+                                                onDeleteModel = viewModel::deleteModel,
                                                 onOpenDynamicLabs = { showDynamicLabs = true },
                                                 onCheckForUpdates = {
                                                     AppUpdateChecker.checkForUpdates(viewModel.prefs, manual = true)
