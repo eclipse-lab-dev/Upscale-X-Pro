@@ -1,9 +1,9 @@
 name: Build & Release UpscaleX Pro APK
 
 on:
-  # Uncomment after v1.0.0 custom launcher icons and hero artwork are uploaded:
-  # push:
-  #   branches: [main]
+   Uncomment after v1.0.0 custom launcher icons and hero artwork are uploaded:
+   push:
+     branches: [main]
   workflow_dispatch:
   schedule:
     # 5-day keep-alive schedule
