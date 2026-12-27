@@ -106,7 +106,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 108.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
@@ -681,22 +681,22 @@ private fun ModelDownloadRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(
                 if (isSelected) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                    androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)
                 } else {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f)
+                    androidx.compose.ui.graphics.Color.White.copy(alpha = 0.05f)
                 }
             )
             .border(
-                width = if (isSelected) 1.dp else 0.5.dp,
+                width = 0.8.dp,
                 color = if (isSelected) {
-                    MaterialTheme.colorScheme.primary
+                    androidx.compose.ui.graphics.Color.White.copy(alpha = 0.40f)
                 } else {
-                    MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                    androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)
                 },
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(18.dp)
             )
             .clickable { onSelect() }
             .padding(horizontal = 12.dp, vertical = 10.dp),

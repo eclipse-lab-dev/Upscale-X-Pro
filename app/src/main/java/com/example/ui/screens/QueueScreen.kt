@@ -11,9 +11,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,9 +23,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Queue
-import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -40,6 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -50,8 +53,9 @@ import com.example.data.FormatUtils
 import com.example.data.JobStatus
 import com.example.data.UpscaleJob
 import com.example.engine.UpscaleJobProgress
-import com.example.ui.components.GlowingGradientButton
+import com.example.ui.components.FrostedCapsuleCta
 import com.example.ui.components.LiquidGlassCard
+import com.example.ui.theme.UpscaleThemeTokens
 import com.example.ui.theme.upscaleColors
 
 @Composable
@@ -62,6 +66,9 @@ fun QueueScreen(
     onRequestBatteryOptimizationSettings: () -> Unit,
     onStartJob: (String) -> Unit,
     onCancelOrRemove: (String) -> Unit,
+    ambientPrimary: Color = UpscaleThemeTokens.AuroraViolet,
+    ambientSecondary: Color = UpscaleThemeTokens.AuroraPeriwinkle,
+    pulseFraction: Float = 0.5f,
     modifier: Modifier = Modifier
 ) {
     val hasActiveJob = jobs.any { it.status == JobStatus.PROCESSING }
@@ -75,7 +82,7 @@ fun QueueScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 108.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
@@ -103,8 +110,8 @@ fun QueueScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("queue_battery_tip_banner"),
-                        shape = RoundedCornerShape(18.dp),
-                        borderColor = MaterialTheme.upscaleColors.warning.copy(alpha = 0.55f)
+                        shape = RoundedCornerShape(22.dp),
+                        borderColor = MaterialTheme.upscaleColors.warning.copy(alpha = 0.50f)
                     ) {
                         Column(
                             modifier = Modifier
@@ -153,7 +160,7 @@ fun QueueScreen(
                                     .fillMaxWidth()
                                     .height(48.dp)
                                     .testTag("queue_allow_background_button"),
-                                shape = RoundedCornerShape(12.dp)
+                                shape = RoundedCornerShape(50)
                             ) {
                                 Text("Allow Background")
                             }
@@ -177,13 +184,13 @@ fun QueueScreen(
                                 modifier = Modifier
                                     .size(64.dp)
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                    .background(Color.White.copy(alpha = 0.12f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Queue,
                                     contentDescription = "Queue empty",
-                                    tint = MaterialTheme.colorScheme.secondary,
+                                    tint = Color.White.copy(alpha = 0.92f),
                                     modifier = Modifier.size(30.dp)
                                 )
                             }
@@ -207,6 +214,9 @@ fun QueueScreen(
                     QueueJobCard(
                         job = job,
                         liveProgress = live,
+                        ambientPrimary = ambientPrimary,
+                        ambientSecondary = ambientSecondary,
+                        pulseFraction = pulseFraction,
                         canStart = !hasActiveJob && job.status != JobStatus.PROCESSING,
                         onStart = { onStartJob(job.id) },
                         onCancelOrRemove = { onCancelOrRemove(job.id) }
@@ -221,20 +231,38 @@ fun QueueScreen(
 private fun QueueJobCard(
     job: UpscaleJob,
     liveProgress: UpscaleJobProgress?,
+    ambientPrimary: Color,
+    ambientSecondary: Color,
+    pulseFraction: Float,
     canStart: Boolean,
     onStart: () -> Unit,
     onCancelOrRemove: () -> Unit
 ) {
+    val isProcessing = job.status == JobStatus.PROCESSING
+    val pulse = pulseFraction.coerceIn(0f, 1f)
+
     val badgeColor = when (job.status) {
-        JobStatus.PROCESSING -> MaterialTheme.colorScheme.secondary
+        JobStatus.PROCESSING -> Color.White
         JobStatus.FAILED, JobStatus.CANCELLED -> MaterialTheme.upscaleColors.errorAccent
         JobStatus.PAUSED -> MaterialTheme.upscaleColors.warning
-        JobStatus.PENDING -> MaterialTheme.colorScheme.primary
+        JobStatus.PENDING -> MaterialTheme.colorScheme.secondary
+    }
+
+    val progressBarColor = if (isProcessing) {
+        Color.White
+    } else {
+        badgeColor
+    }
+
+    val cardBorderColor = if (isProcessing) {
+        ambientSecondary.copy(alpha = 0.45f + 0.30f * pulse)
+    } else {
+        MaterialTheme.upscaleColors.glassBorder
     }
 
     val progressFraction = (liveProgress?.progressFraction ?: job.progress).coerceIn(0f, 1f)
     val stageOrEta = when {
-        liveProgress != null && job.status == JobStatus.PROCESSING -> buildString {
+        liveProgress != null && isProcessing -> buildString {
             append(liveProgress.stage)
             if (liveProgress.totalFrames > 0) {
                 append(" • ${liveProgress.processedFrames}/${liveProgress.totalFrames}f")
@@ -249,158 +277,177 @@ private fun QueueJobCard(
         else -> job.etaLabel
     }
 
-    LiquidGlassCard(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("queue_job_${job.id}"),
-        shape = RoundedCornerShape(20.dp),
-        strong = job.status == JobStatus.PROCESSING
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Movie,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = job.displayName,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${job.engine.shortLabel} • ${job.scale.label} (${job.targetWidth}×${job.targetHeight}) • ${job.codec.label}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(
-                    onClick = onCancelOrRemove,
-                    modifier = Modifier.testTag("remove_job_${job.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = "Cancel or remove job",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            // Progress bar
-            LinearProgressIndicator(
-                progress = { progressFraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(50)),
-                color = badgeColor,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(badgeColor.copy(alpha = 0.18f))
-                        .border(1.dp, badgeColor.copy(alpha = 0.45f), RoundedCornerShape(50))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = "${job.status.label}${if (job.status == JobStatus.PROCESSING) " ${(progressFraction * 100).toInt()}%" else ""}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = badgeColor
-                    )
-                }
-                Text(
-                    text = "${job.resolutionBadge()} • ${FormatUtils.formatFileSize(job.sourceSizeBytes)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Text(
-                text = stageOrEta,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (job.status == JobStatus.FAILED) {
-                    MaterialTheme.upscaleColors.errorAccent
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            if (job.status == JobStatus.PROCESSING) {
-                OutlinedButton(
-                    onClick = onCancelOrRemove,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("cancel_job_${job.id}"),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Cancel Processing")
-                }
-            } else if (canStart) {
-                GlowingGradientButton(
-                    onClick = onStart,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    testTag = "start_job_${job.id}"
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (job.status == JobStatus.FAILED || job.status == JobStatus.CANCELLED) {
-                                Icons.Outlined.Refresh
-                            } else {
-                                Icons.Outlined.PlayArrow
-                            },
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = if (job.status == JobStatus.FAILED || job.status == JobStatus.CANCELLED) {
-                                "Retry Upscale"
-                            } else {
-                                "Start Upscale"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White
+            .then(
+                if (isProcessing) {
+                    Modifier.drawBehind {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    ambientPrimary.copy(alpha = 0.28f + 0.14f * pulse),
+                                    ambientSecondary.copy(alpha = 0.16f + 0.08f * pulse),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.25f, size.height * 0.5f),
+                                radius = size.maxDimension * (0.68f + 0.06f * pulse)
+                            ),
+                            radius = size.maxDimension * (0.68f + 0.06f * pulse),
+                            center = Offset(size.width * 0.25f, size.height * 0.5f)
                         )
                     }
+                } else {
+                    Modifier
+                }
+            )
+    ) {
+        LiquidGlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("queue_job_${job.id}"),
+            shape = RoundedCornerShape(24.dp),
+            strong = isProcessing,
+            borderColor = cardBorderColor
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (isProcessing) ambientPrimary.copy(alpha = 0.36f)
+                                else Color.White.copy(alpha = 0.11f)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Movie,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = job.displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${job.engine.shortLabel} • ${job.scale.label} (${job.targetWidth}×${job.targetHeight}) • ${job.codec.label}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = onCancelOrRemove,
+                        modifier = Modifier.testTag("remove_job_${job.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Cancel or remove job",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // Ambient-tinted frosted progress bar
+                LinearProgressIndicator(
+                    progress = { progressFraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = progressBarColor,
+                    trackColor = if (isProcessing) {
+                        ambientSecondary.copy(alpha = 0.24f)
+                    } else {
+                        Color.White.copy(alpha = 0.14f)
+                    }
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (isProcessing) Color.White
+                                else badgeColor.copy(alpha = 0.16f)
+                            )
+                            .border(
+                                0.8.dp,
+                                if (isProcessing) Color.White else badgeColor.copy(alpha = 0.42f),
+                                RoundedCornerShape(50)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "${job.status.label}${if (isProcessing) " ${(progressFraction * 100).toInt()}%" else ""}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (isProcessing) MaterialTheme.upscaleColors.pillActiveContent else badgeColor
+                        )
+                    }
+                    Text(
+                        text = "${job.resolutionBadge()} • ${FormatUtils.formatFileSize(job.sourceSizeBytes)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Text(
+                    text = stageOrEta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (job.status == JobStatus.FAILED) {
+                        MaterialTheme.upscaleColors.errorAccent
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                if (isProcessing) {
+                    OutlinedButton(
+                        onClick = onCancelOrRemove,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("cancel_job_${job.id}"),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text("Cancel Processing")
+                    }
+                } else if (canStart) {
+                    val isRetry = job.status == JobStatus.FAILED || job.status == JobStatus.CANCELLED
+                    FrostedCapsuleCta(
+                        text = if (isRetry) "Retry Upscale" else "Start Upscale",
+                        icon = if (isRetry) Icons.Rounded.Refresh else Icons.Rounded.PlayArrow,
+                        onClick = onStart,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp),
+                        showChevrons = true,
+                        testTag = "start_job_${job.id}"
+                    )
                 }
             }
         }

@@ -9,10 +9,12 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.prefs.HistoryEntry
 import com.example.data.prefs.HistoryRepository
 import com.example.data.storage.MediaStoreExporter
+import com.example.engine.AmbientColorPair
 import com.example.engine.EsrganModelSpec
 import com.example.engine.ModelDownloadManager
 import com.example.engine.ModelDownloadState
 import com.example.engine.UpscaleJobProgress
+import com.example.engine.VideoAmbientColorExtractor
 import com.example.engine.VideoMetadataExtractor
 import com.example.engine.VideoPipelineOrchestrator
 import com.example.remote.EclipseRemoteConfig
@@ -64,6 +66,17 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
 
     val modelStates: StateFlow<Map<EsrganModelSpec, ModelDownloadState>> = ModelDownloadManager.states
 
+    private val ambientColorCache = object : LinkedHashMap<String, AmbientColorPair>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, AmbientColorPair>?): Boolean =
+            size > 16
+    }
+    private val _selectedVideoAmbient = MutableStateFlow<AmbientColorPair?>(null)
+    val selectedVideoAmbient: StateFlow<AmbientColorPair?> = _selectedVideoAmbient.asStateFlow()
+
+    private val _activeJobAmbient = MutableStateFlow<AmbientColorPair?>(null)
+    val activeJobAmbient: StateFlow<AmbientColorPair?> = _activeJobAmbient.asStateFlow()
+    private var lastActiveJobUri: String? = null
+
     private var fallbackJobCoroutine: Job? = null
     private var fallbackJobId: String? = null
 
@@ -72,6 +85,27 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
         HistoryRepository.init(application)
         ModelDownloadManager.init(application)
         NotificationHelper.ensureChannels(application)
+
+        // Automatically track live ambient colors for the actively processing Queue job
+        viewModelScope.launch {
+            queueJobs.collect { jobs ->
+                val processing = jobs.firstOrNull { it.status == JobStatus.PROCESSING }
+                if (processing == null) {
+                    lastActiveJobUri = null
+                    _activeJobAmbient.value = null
+                } else if (processing.uriString != lastActiveJobUri) {
+                    lastActiveJobUri = processing.uriString
+                    _activeJobAmbient.value = resolveAmbientColor(processing.uriString)
+                }
+            }
+        }
+    }
+
+    private suspend fun resolveAmbientColor(uriString: String): AmbientColorPair {
+        ambientColorCache[uriString]?.let { return it }
+        val extracted = VideoAmbientColorExtractor.extractFromUri(getApplication(), uriString)
+        ambientColorCache[uriString] = extracted
+        return extracted
     }
 
     fun setThemeMode(mode: UpscaleThemeMode) = prefs.setThemeMode(mode)
@@ -114,18 +148,24 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
             val info = VideoMetadataExtractor.extract(context, uri)
             if (info == null) {
                 _studioState.value = _studioState.value.copy(isLoadingMetadata = false)
+                _selectedVideoAmbient.value = null
                 emitMessage("Please choose a valid video file.")
             } else {
                 _studioState.value = _studioState.value.copy(
                     selectedVideo = info,
                     isLoadingMetadata = false
                 )
+                val ambient = resolveAmbientColor(info.uriString)
+                if (_studioState.value.selectedVideo?.uriString == info.uriString) {
+                    _selectedVideoAmbient.value = ambient
+                }
             }
         }
     }
 
     fun clearSelectedVideo() {
         _studioState.value = _studioState.value.copy(selectedVideo = null)
+        _selectedVideoAmbient.value = null
     }
 
     fun setEngine(engine: UpscaleEngine) {

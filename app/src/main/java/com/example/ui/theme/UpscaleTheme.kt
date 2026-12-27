@@ -23,13 +23,13 @@ import androidx.compose.ui.unit.sp
 enum class UpscaleThemeMode(val storageKey: String, val displayName: String, val subtitle: String) {
     OBSIDIAN_BLUE(
         storageKey = "obsidian_blue",
-        displayName = "Midnight Violet",
-        subtitle = "Deep violet-obsidian canvas with neon purple & icy blue"
+        displayName = "Aurora Glass",
+        subtitle = "Velvet indigo mesh, soft lavender & rose-gold mist"
     ),
     AMOLED_GHOST(
         storageKey = "amoled_ghost",
         displayName = "AMOLED Ghost",
-        subtitle = "True #000000 black with crisp monochrome contrast"
+        subtitle = "Pure #000000 OLED black with frosted glass pills"
     );
 
     companion object {
@@ -44,12 +44,21 @@ enum class UpscaleThemeMode(val storageKey: String, val displayName: String, val
 data class UpscaleExtendedColors(
     val themeMode: UpscaleThemeMode,
     val accentGlow: Color,
+    val auroraViolet: Color,
+    val auroraPeriwinkle: Color,
+    val auroraRoseGold: Color,
     val glassSurface: Color,
     val glassSurfaceStrong: Color,
+    val glassFillTop: Color,
+    val glassFillBottom: Color,
+    val glassFillStrongTop: Color,
+    val glassFillStrongBottom: Color,
     val glassBorder: Color,
     val tileSurface: Color,
     val bottomBarSurface: Color,
     val bottomBarHairline: Color,
+    val pillActiveBg: Color,
+    val pillActiveContent: Color,
     val heroScrimTop: Color,
     val heroScrimMid: Color,
     val heroScrimBottom: Color,
@@ -70,58 +79,73 @@ data class UpscaleExtendedColors(
 val LocalUpscaleColors = staticCompositionLocalOf {
     UpscaleExtendedColors(
         themeMode = UpscaleThemeMode.OBSIDIAN_BLUE,
-        accentGlow = Color(0xFF9333EA),
-        glassSurface = Color(0xC4130E2B),
-        glassSurfaceStrong = Color(0xE01C1540),
-        glassBorder = Color(0x737C3AED),
-        tileSurface = Color(0xB8161036),
-        bottomBarSurface = Color(0xF50B0820),
-        bottomBarHairline = Color(0x5C7C3AED),
+        accentGlow = Color(0xFFB59CF7),
+        auroraViolet = Color(0xFF3E286B),
+        auroraPeriwinkle = Color(0xFF594291),
+        auroraRoseGold = Color(0xFFC98CA7),
+        glassSurface = Color(0x1CFFFFFF),
+        glassSurfaceStrong = Color(0x28FFFFFF),
+        glassFillTop = Color.White.copy(alpha = 0.11f),
+        glassFillBottom = Color.White.copy(alpha = 0.04f),
+        glassFillStrongTop = Color.White.copy(alpha = 0.16f),
+        glassFillStrongBottom = Color.White.copy(alpha = 0.06f),
+        glassBorder = Color.White.copy(alpha = 0.20f),
+        tileSurface = Color.White.copy(alpha = 0.08f),
+        bottomBarSurface = Color(0xD91D1438),
+        bottomBarHairline = Color.White.copy(alpha = 0.22f),
+        pillActiveBg = Color(0xFFFFFFFF),
+        pillActiveContent = Color(0xFF1A1132),
         heroScrimTop = Color.Transparent,
-        heroScrimMid = Color(0x5509071A),
-        heroScrimBottom = Color(0xFF09071A),
-        buttonGradientStart = Color(0xFF9333EA),
-        buttonGradientMid = Color(0xFF6366F1),
-        buttonGradientEnd = Color(0xFF3B82F6),
-        buttonBorderStart = Color(0xFFC084FC),
-        buttonBorderEnd = Color(0xFF38BDF8),
-        buttonGlowColor = Color(0xFF9333EA),
-        cyanGlow = Color(0xFF38BDF8),
+        heroScrimMid = Color(0x551A1132),
+        heroScrimBottom = Color(0xFF1A1132),
+        buttonGradientStart = Color(0xFF7B61C4),
+        buttonGradientMid = Color(0xFF6350A8),
+        buttonGradientEnd = Color(0xFF594291),
+        buttonBorderStart = Color.White.copy(alpha = 0.34f),
+        buttonBorderEnd = Color(0xFFC98CA7).copy(alpha = 0.36f),
+        buttonGlowColor = Color(0xFF594291),
+        cyanGlow = Color(0xFFC6D0FF),
         buttonContentColor = Color(0xFFFFFFFF),
-        success = Color(0xFF22C55E),
-        warning = Color(0xFFF59E0B),
-        errorAccent = Color(0xFFF97316),
+        success = Color(0xFF34D399),
+        warning = Color(0xFFF5B759),
+        errorAccent = Color(0xFFF9945C),
         isAmoled = false
     )
 }
 
 object UpscaleThemeTokens {
-    // Midnight Violet-Obsidian (Default)
-    val MidnightBackground = Color(0xFF09071A)
-    val MidnightSurface = Color(0xFF130E2B)
-    val MidnightSurfaceVariant = Color(0xFF1C1540)
-    val MidnightOutline = Color(0xFF5B3FD9)
-    val MidnightVioletGlow = Color(0xFF7C3AED)
-    val MidnightPrimary = Color(0xFF9333EA)
-    val MidnightSecondary = Color(0xFFA855F7)
-    val MidnightTertiary = Color(0xFF38BDF8)
-    val MidnightOnBackground = Color(0xFFF5F3FF)
-    val MidnightOnSurfaceVariant = Color(0xFFB8B0D8)
-    val MidnightTileFill = Color(0xB8161036) // #161036 @ 72% alpha
-    val MidnightBottomBar = Color(0xF50B0820) // #0B0820 surface
+    // Aurora Glass (Default)
+    val AuroraBackground = Color(0xFF1A1132)       // deep velvet indigo
+    val AuroraViolet = Color(0xFF3E286B)           // soft lavender-violet
+    val AuroraPeriwinkle = Color(0xFF594291)       // misty periwinkle
+    val AuroraRoseGold = Color(0xFFC98CA7)         // subtle warm rose-gold/peach glow
+    val AuroraSurfaceSolid = Color(0xFF1E1538)     // 100% opaque surface for dialogs/sheets
+    val AuroraSurfaceVariant = Color(0xFF291D48)   // opaque secondary surface
+    val AuroraOutline = Color(0x38FFFFFF)          // ultra-clean hairline border
+    val AuroraPrimary = Color(0xFFB59CF7)          // soft luminous lavender accent
+    val AuroraSecondary = Color(0xFFC9BDF8)        // gentle mist lavender
+    val AuroraTertiary = Color(0xFFC6D0FF)         // soft periwinkle highlight
+    val AuroraOnBackground = Color(0xFFF8F6FF)
+    val AuroraOnSurfaceVariant = Color(0xFFC8BFE0)
+    val AuroraDockSurface = Color(0xD91E1438)      // frosted dark-violet capsule dock
+
+    // Active Pill (Pure White + Dark Plum)
+    val ActivePillBg = Color(0xFFFFFFFF)
+    val ActivePillPlumText = Color(0xFF1A1132)
 
     // AMOLED Ghost
     val AmoledBackground = Color(0xFF000000)
-    val AmoledSurface = Color(0xFF101010)
+    val AmoledSurfaceSolid = Color(0xFF101010)     // 100% opaque surface for dialogs/sheets
     val AmoledSurfaceVariant = Color(0xFF1A1A1A)
-    val AmoledOutline = Color(0xFF2A2A2A)
+    val AmoledOutline = Color(0x33FFFFFF)
     val AmoledPrimary = Color(0xFFFFFFFF)
-    val AmoledSecondary = Color(0xFFD4D4D8)
-    val AmoledAccentGlow = Color(0xFFA855F7)
+    val AmoledSecondary = Color(0xFFE4E4E7)
+    val AmoledAccentGlow = Color(0xFFD8D0F5)
     val AmoledOnBackground = Color(0xFFFAFAFA)
-    val AmoledOnSurfaceVariant = Color(0xFF8E8E93)
+    val AmoledOnSurfaceVariant = Color(0xFFA1A1AA)
+    val AmoledDockSurface = Color(0xD90E0E10)
 
-    val DialogScrim = Color.Black.copy(alpha = 0.68f)
+    val DialogScrim = Color.Black.copy(alpha = 0.72f)
 }
 
 private val UpscaleTypography = Typography(
@@ -208,10 +232,10 @@ private val UpscaleTypography = Typography(
 )
 
 private val UpscaleShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
 
@@ -221,98 +245,93 @@ fun UpscaleTheme(
     reduceMotion: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val duration = if (reduceMotion) 0 else 280
+    val duration = if (reduceMotion) 0 else 320
     val animSpec = tween<Color>(durationMillis = duration)
 
     val isAmoled = themeMode == UpscaleThemeMode.AMOLED_GHOST
 
     val background by animateColorAsState(
-        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledBackground else UpscaleThemeTokens.MidnightBackground,
+        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledBackground else UpscaleThemeTokens.AuroraBackground,
         animationSpec = animSpec,
         label = "theme_bg"
     )
     val surface by animateColorAsState(
-        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledSurface else UpscaleThemeTokens.MidnightSurface,
+        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledSurfaceSolid else UpscaleThemeTokens.AuroraSurfaceSolid,
         animationSpec = animSpec,
         label = "theme_surface"
     )
     val surfaceVariant by animateColorAsState(
-        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledSurfaceVariant else UpscaleThemeTokens.MidnightSurfaceVariant,
+        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledSurfaceVariant else UpscaleThemeTokens.AuroraSurfaceVariant,
         animationSpec = animSpec,
         label = "theme_surface_variant"
     )
     val outline by animateColorAsState(
-        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledOutline else UpscaleThemeTokens.MidnightOutline.copy(alpha = 0.55f),
+        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledOutline else UpscaleThemeTokens.AuroraOutline,
         animationSpec = animSpec,
         label = "theme_outline"
     )
     val primary by animateColorAsState(
-        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledPrimary else UpscaleThemeTokens.MidnightPrimary,
+        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledPrimary else UpscaleThemeTokens.AuroraPrimary,
         animationSpec = animSpec,
         label = "theme_primary"
     )
     val secondary by animateColorAsState(
-        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledSecondary else UpscaleThemeTokens.MidnightSecondary,
+        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledSecondary else UpscaleThemeTokens.AuroraSecondary,
         animationSpec = animSpec,
         label = "theme_secondary"
     )
     val accentGlow by animateColorAsState(
-        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledAccentGlow else UpscaleThemeTokens.MidnightVioletGlow,
+        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledAccentGlow else UpscaleThemeTokens.AuroraPrimary,
         animationSpec = animSpec,
         label = "theme_accent_glow"
     )
     val onBackground by animateColorAsState(
-        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledOnBackground else UpscaleThemeTokens.MidnightOnBackground,
+        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledOnBackground else UpscaleThemeTokens.AuroraOnBackground,
         animationSpec = animSpec,
         label = "theme_on_bg"
     )
     val onSurfaceVariant by animateColorAsState(
-        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledOnSurfaceVariant else UpscaleThemeTokens.MidnightOnSurfaceVariant,
+        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledOnSurfaceVariant else UpscaleThemeTokens.AuroraOnSurfaceVariant,
         animationSpec = animSpec,
         label = "theme_on_surface_variant"
     )
-    val glassSurface by animateColorAsState(
-        targetValue = if (isAmoled) Color(0xCC101010) else Color(0xC2130E2B),
+    val glassFillTop by animateColorAsState(
+        targetValue = if (isAmoled) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.11f),
         animationSpec = animSpec,
-        label = "theme_glass_surface"
+        label = "theme_glass_top"
     )
-    val glassSurfaceStrong by animateColorAsState(
-        targetValue = if (isAmoled) Color(0xEB1A1A1A) else Color(0xE01C1540),
+    val glassFillBottom by animateColorAsState(
+        targetValue = if (isAmoled) Color.White.copy(alpha = 0.03f) else Color.White.copy(alpha = 0.04f),
         animationSpec = animSpec,
-        label = "theme_glass_surface_strong"
+        label = "theme_glass_bottom"
     )
     val glassBorder by animateColorAsState(
-        targetValue = if (isAmoled) Color(0x3DFFFFFF) else UpscaleThemeTokens.MidnightVioletGlow.copy(alpha = 0.44f),
+        targetValue = if (isAmoled) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.20f),
         animationSpec = animSpec,
         label = "theme_glass_border"
     )
-    val tileSurface by animateColorAsState(
-        targetValue = if (isAmoled) Color(0xC4141414) else UpscaleThemeTokens.MidnightTileFill,
-        animationSpec = animSpec,
-        label = "theme_tile_surface"
-    )
     val bottomBarSurface by animateColorAsState(
-        targetValue = if (isAmoled) Color(0xF5060606) else UpscaleThemeTokens.MidnightBottomBar,
+        targetValue = if (isAmoled) UpscaleThemeTokens.AmoledDockSurface else UpscaleThemeTokens.AuroraDockSurface,
         animationSpec = animSpec,
         label = "theme_bottom_bar"
     )
     val bottomBarHairline by animateColorAsState(
-        targetValue = if (isAmoled) Color(0x38FFFFFF) else UpscaleThemeTokens.MidnightVioletGlow.copy(alpha = 0.38f),
+        targetValue = Color.White.copy(alpha = 0.22f),
         animationSpec = animSpec,
         label = "theme_bottom_bar_hairline"
     )
 
     val colorScheme = darkColorScheme(
         primary = primary,
-        onPrimary = if (isAmoled) Color(0xFF000000) else Color(0xFFF5F3FF),
-        primaryContainer = if (isAmoled) Color(0xFF1F1B2E) else Color(0xFF2E1065),
-        onPrimaryContainer = Color(0xFFF5F3FF),
+        onPrimary = if (isAmoled) Color(0xFF000000) else UpscaleThemeTokens.AuroraBackground,
+        primaryContainer = if (isAmoled) Color(0xFF1F1F24) else UpscaleThemeTokens.AuroraViolet,
+        onPrimaryContainer = Color(0xFFF8F6FF),
         secondary = secondary,
-        onSecondary = Color(0xFF09071A),
+        onSecondary = UpscaleThemeTokens.AuroraBackground,
         secondaryContainer = surfaceVariant,
         onSecondaryContainer = onBackground,
-        tertiary = UpscaleThemeTokens.MidnightTertiary,
-        onTertiary = Color(0xFF09071A),
+        tertiary = UpscaleThemeTokens.AuroraTertiary,
+        onTertiary = UpscaleThemeTokens.AuroraBackground,
         background = background,
         onBackground = onBackground,
         surface = surface,
@@ -320,7 +339,7 @@ fun UpscaleTheme(
         surfaceVariant = surfaceVariant,
         onSurfaceVariant = onSurfaceVariant,
         outline = outline,
-        outlineVariant = if (isAmoled) outline.copy(alpha = 0.5f) else UpscaleThemeTokens.MidnightOutline.copy(alpha = 0.35f),
+        outlineVariant = Color.White.copy(alpha = 0.12f),
         surfaceContainerLowest = background,
         surfaceContainerLow = surface,
         surfaceContainer = surface,
@@ -331,26 +350,35 @@ fun UpscaleTheme(
     val extendedColors = UpscaleExtendedColors(
         themeMode = themeMode,
         accentGlow = accentGlow,
-        glassSurface = glassSurface,
-        glassSurfaceStrong = glassSurfaceStrong,
+        auroraViolet = if (isAmoled) Color(0xFF1F1F24) else UpscaleThemeTokens.AuroraViolet,
+        auroraPeriwinkle = if (isAmoled) Color(0xFF2B2B33) else UpscaleThemeTokens.AuroraPeriwinkle,
+        auroraRoseGold = if (isAmoled) Color(0xFF3A3038) else UpscaleThemeTokens.AuroraRoseGold,
+        glassSurface = glassFillTop,
+        glassSurfaceStrong = Color.White.copy(alpha = if (isAmoled) 0.11f else 0.15f),
+        glassFillTop = glassFillTop,
+        glassFillBottom = glassFillBottom,
+        glassFillStrongTop = Color.White.copy(alpha = if (isAmoled) 0.13f else 0.16f),
+        glassFillStrongBottom = Color.White.copy(alpha = if (isAmoled) 0.05f else 0.06f),
         glassBorder = glassBorder,
-        tileSurface = tileSurface,
+        tileSurface = Color.White.copy(alpha = if (isAmoled) 0.07f else 0.09f),
         bottomBarSurface = bottomBarSurface,
         bottomBarHairline = bottomBarHairline,
+        pillActiveBg = UpscaleThemeTokens.ActivePillBg,
+        pillActiveContent = if (isAmoled) Color(0xFF0A0A0C) else UpscaleThemeTokens.ActivePillPlumText,
         heroScrimTop = Color.Transparent,
-        heroScrimMid = background.copy(alpha = 0.36f),
+        heroScrimMid = background.copy(alpha = 0.34f),
         heroScrimBottom = background,
-        buttonGradientStart = Color(0xFF9333EA),
-        buttonGradientMid = Color(0xFF6366F1),
-        buttonGradientEnd = Color(0xFF3B82F6),
-        buttonBorderStart = Color(0xFFC084FC),
-        buttonBorderEnd = Color(0xFF38BDF8),
-        buttonGlowColor = Color(0xFF9333EA),
-        cyanGlow = UpscaleThemeTokens.MidnightTertiary,
+        buttonGradientStart = if (isAmoled) Color(0x2EFFFFFF) else Color(0xFF6B53AE),
+        buttonGradientMid = if (isAmoled) Color(0x1FFFFFFF) else Color(0xFF564096),
+        buttonGradientEnd = if (isAmoled) Color(0x24FFFFFF) else Color(0xFF47357D),
+        buttonBorderStart = Color.White.copy(alpha = 0.34f),
+        buttonBorderEnd = if (isAmoled) Color.White.copy(alpha = 0.22f) else UpscaleThemeTokens.AuroraRoseGold.copy(alpha = 0.38f),
+        buttonGlowColor = if (isAmoled) Color.White.copy(alpha = 0.18f) else UpscaleThemeTokens.AuroraPeriwinkle,
+        cyanGlow = if (isAmoled) Color(0xFFE4E4E7) else UpscaleThemeTokens.AuroraTertiary,
         buttonContentColor = Color(0xFFFFFFFF),
-        success = Color(0xFF22C55E),
-        warning = Color(0xFFF59E0B),
-        errorAccent = Color(0xFFF97316),
+        success = Color(0xFF34D399),
+        warning = Color(0xFFF5B759),
+        errorAccent = Color(0xFFF9945C),
         isAmoled = isAmoled
     )
 

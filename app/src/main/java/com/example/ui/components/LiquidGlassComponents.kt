@@ -20,12 +20,16 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -48,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -75,7 +80,7 @@ import java.security.MessageDigest
 
 /**
  * Renders the razor-sharp bundled app icon (`R.drawable.ic_launcher_foreground_art`)
- * inside a rounded clipped container for top bar, LaunchSplashOverlay, and Settings → About.
+ * inside a rounded clipped container for top bar, LaunchSplashOverlay, and Settings -> About.
  */
 @Composable
 fun AppLauncherIcon(
@@ -96,25 +101,37 @@ fun AppLauncherIcon(
 }
 
 /**
- * GPU-friendly ambient radial glow backdrop matching the active theme.
- * Midnight Violet-Obsidian uses deep #09071A with neon purple & icy cyan blooms.
+ * Silky multi-stop ambient mesh background matching the active theme.
+ * Aurora Glass blends velvet indigo (#1A1132), soft lavender-violet, misty periwinkle,
+ * and a gentle rose-gold/peach top-right atmospheric glow (~18% alpha).
+ * AMOLED Ghost keeps pure #000000 OLED black with a subtle soft breathing aura.
  */
 @Composable
 fun AmbientGlowBackground(
+    ambientPrimary: Color = UpscaleThemeTokens.AuroraViolet,
+    ambientSecondary: Color = UpscaleThemeTokens.AuroraPeriwinkle,
+    pulseFraction: Float = 0.5f,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val ext = MaterialTheme.upscaleColors
     val bgColor = MaterialTheme.colorScheme.background
-    val isAmoled = MaterialTheme.upscaleColors.isAmoled
-    val primaryGlow = if (isAmoled) {
-        MaterialTheme.upscaleColors.accentGlow.copy(alpha = 0.06f)
+    val pulse = pulseFraction.coerceIn(0f, 1f)
+
+    val topLeftGlow = if (ext.isAmoled) {
+        ambientPrimary.copy(alpha = 0.08f + 0.05f * pulse)
     } else {
-        Color(0xFF9333EA).copy(alpha = 0.16f)
+        ambientPrimary.copy(alpha = 0.52f + 0.14f * pulse)
     }
-    val secondaryGlow = if (isAmoled) {
-        Color.White.copy(alpha = 0.03f)
+    val bottomRightGlow = if (ext.isAmoled) {
+        ambientSecondary.copy(alpha = 0.06f + 0.04f * pulse)
     } else {
-        Color(0xFF38BDF8).copy(alpha = 0.09f)
+        ambientSecondary.copy(alpha = 0.42f + 0.12f * pulse)
+    }
+    val roseGoldGlow = if (ext.isAmoled) {
+        Color.White.copy(alpha = 0.025f)
+    } else {
+        UpscaleThemeTokens.AuroraRoseGold.copy(alpha = 0.17f + 0.04f * pulse)
     }
 
     Box(
@@ -122,67 +139,93 @@ fun AmbientGlowBackground(
             .fillMaxSize()
             .background(bgColor)
             .drawBehind {
+                // Soft lavender-violet / live ambient bloom (top-left)
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(primaryGlow, Color.Transparent),
-                        center = Offset(size.width * 0.20f, size.height * 0.14f),
-                        radius = size.maxDimension * 0.56f
+                        colors = listOf(topLeftGlow, Color.Transparent),
+                        center = Offset(size.width * 0.16f, size.height * 0.18f),
+                        radius = size.maxDimension * (0.58f + 0.04f * pulse)
                     ),
-                    radius = size.maxDimension * 0.56f,
-                    center = Offset(size.width * 0.20f, size.height * 0.14f)
+                    radius = size.maxDimension * (0.58f + 0.04f * pulse),
+                    center = Offset(size.width * 0.16f, size.height * 0.18f)
                 )
+                // Warm rose-gold / peach atmospheric mist (top-right)
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(secondaryGlow, Color.Transparent),
-                        center = Offset(size.width * 0.86f, size.height * 0.62f),
-                        radius = size.maxDimension * 0.48f
+                        colors = listOf(roseGoldGlow, Color.Transparent),
+                        center = Offset(size.width * 0.90f, size.height * 0.10f),
+                        radius = size.maxDimension * 0.46f
                     ),
-                    radius = size.maxDimension * 0.48f,
-                    center = Offset(size.width * 0.86f, size.height * 0.62f)
+                    radius = size.maxDimension * 0.46f,
+                    center = Offset(size.width * 0.90f, size.height * 0.10f)
                 )
+                // Misty periwinkle / live secondary ambient bloom (bottom-right)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(bottomRightGlow, Color.Transparent),
+                        center = Offset(size.width * 0.84f, size.height * 0.74f),
+                        radius = size.maxDimension * (0.60f + 0.04f * pulse)
+                    ),
+                    radius = size.maxDimension * (0.60f + 0.04f * pulse),
+                    center = Offset(size.width * 0.84f, size.height * 0.74f)
+                )
+                if (!ext.isAmoled) {
+                    // Subtle center-bottom depth veil keeping typography razor legible
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                UpscaleThemeTokens.AuroraPeriwinkle.copy(alpha = 0.20f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.28f, size.height * 0.82f),
+                            radius = size.maxDimension * 0.48f
+                        ),
+                        radius = size.maxDimension * 0.48f,
+                        center = Offset(size.width * 0.28f, size.height * 0.82f)
+                    )
+                }
             },
         content = content
     )
 }
 
 /**
- * Translucent Liquid Glass card with subtle violet border and gentle top sheen.
+ * Airy frosted Aurora Glass card with vertical white sheen (0.11f -> 0.04f)
+ * and ultra-clean 0.8dp hairline border.
  */
 @Composable
 fun LiquidGlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(22.dp),
+    shape: Shape = RoundedCornerShape(24.dp),
     strong: Boolean = false,
     borderColor: Color = MaterialTheme.upscaleColors.glassBorder,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val fill = if (strong) {
-        MaterialTheme.upscaleColors.glassSurfaceStrong
+    val ext = MaterialTheme.upscaleColors
+    val fillBrush = if (strong) {
+        Brush.verticalGradient(listOf(ext.glassFillStrongTop, ext.glassFillStrongBottom))
     } else {
-        MaterialTheme.upscaleColors.glassSurface
-    }
-    val sheen = if (MaterialTheme.upscaleColors.isAmoled) {
-        Color.White.copy(alpha = 0.05f)
-    } else {
-        Color(0xFFC4B5FD).copy(alpha = 0.07f)
+        Brush.verticalGradient(listOf(ext.glassFillTop, ext.glassFillBottom))
     }
 
     Column(
         modifier = modifier
             .clip(shape)
-            .background(fill)
             .background(
-                Brush.verticalGradient(
-                    colors = listOf(sheen, Color.Transparent)
-                )
+                color = if (ext.isAmoled) {
+                    Color(0xFF0A0A0C).copy(alpha = 0.72f)
+                } else {
+                    UpscaleThemeTokens.AuroraBackground.copy(alpha = 0.34f)
+                }
             )
-            .border(width = 1.dp, color = borderColor, shape = shape),
+            .background(fillBrush)
+            .border(width = 0.8.dp, color = borderColor, shape = shape),
         content = content
     )
 }
 
 /**
- * Small glass pill badge used in hero header and status rows.
+ * Small frosted glass pill badge used in hero header and status rows.
  */
 @Composable
 fun LiquidGlassPill(
@@ -191,17 +234,17 @@ fun LiquidGlassPill(
     icon: ImageVector? = null,
     tint: Color = MaterialTheme.upscaleColors.cyanGlow,
     containerColor: Color = if (MaterialTheme.upscaleColors.isAmoled) {
-        Color(0xC4101010)
+        Color(0xB8101012)
     } else {
-        Color(0xB8161036)
+        Color.White.copy(alpha = 0.11f)
     },
-    borderColor: Color = MaterialTheme.upscaleColors.glassBorder
+    borderColor: Color = Color.White.copy(alpha = 0.22f)
 ) {
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(containerColor)
-            .border(1.dp, borderColor, RoundedCornerShape(50))
+            .border(0.8.dp, borderColor, RoundedCornerShape(50))
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -217,7 +260,7 @@ fun LiquidGlassPill(
         Text(
             text = text,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = Color.White.copy(alpha = 0.94f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -225,8 +268,8 @@ fun LiquidGlassPill(
 }
 
 /**
- * Compact Liquid Glass feature toggle tile used in the 4-column hero row.
- * Styled with translucent #161036 (72% alpha), violet-blue glowing borders, and lavender-white icons.
+ * Frosted Aurora Glass feature toggle tile used in the 4-column hero row.
+ * Active tiles highlight with a crisp pure-white circular icon badge and dark plum icon.
  */
 @Composable
 fun LiquidGlassFeatureTile(
@@ -240,114 +283,66 @@ fun LiquidGlassFeatureTile(
     testTag: String = ""
 ) {
     val ext = MaterialTheme.upscaleColors
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(22.dp)
 
-    val bgColor by animateColorAsState(
+    val fillTop by animateColorAsState(
         targetValue = when {
-            !enabled -> MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
-            selected -> if (ext.isAmoled) Color(0xD91E1E1E) else Color(0xCC22154D)
-            else -> ext.tileSurface
+            !enabled -> Color.White.copy(alpha = 0.04f)
+            selected -> Color.White.copy(alpha = if (ext.isAmoled) 0.16f else 0.20f)
+            else -> Color.White.copy(alpha = if (ext.isAmoled) 0.07f else 0.10f)
         },
         animationSpec = tween(200),
-        label = "tile_bg"
+        label = "tile_fill_top"
     )
-
-    val borderBrush = when {
-        !enabled -> Brush.linearGradient(
-            listOf(
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
-            )
-        )
-        selected && !ext.isAmoled -> Brush.linearGradient(
-            listOf(
-                Color(0xFFC084FC).copy(alpha = 0.90f),
-                Color(0xFF7C3AED).copy(alpha = 0.92f),
-                Color(0xFF38BDF8).copy(alpha = 0.88f)
-            )
-        )
-        selected && ext.isAmoled -> Brush.linearGradient(
-            listOf(Color.White.copy(alpha = 0.72f), Color(0xFFA855F7).copy(alpha = 0.72f))
-        )
-        !ext.isAmoled -> Brush.linearGradient(
-            listOf(
-                Color(0xFF7C3AED).copy(alpha = 0.50f),
-                Color(0xFF60A5FA).copy(alpha = 0.42f)
-            )
-        )
-        else -> Brush.linearGradient(
-            listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.18f))
-        )
-    }
-
-    val iconTint = when {
-        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-        selected -> Color(0xFFF5F3FF)
-        ext.isAmoled -> Color(0xFFE4E4E7)
-        else -> Color(0xFFDDD6FE) // crisp lavender-white
-    }
+    val fillBottom by animateColorAsState(
+        targetValue = when {
+            !enabled -> Color.White.copy(alpha = 0.02f)
+            selected -> Color.White.copy(alpha = if (ext.isAmoled) 0.07f else 0.09f)
+            else -> Color.White.copy(alpha = if (ext.isAmoled) 0.03f else 0.04f)
+        },
+        animationSpec = tween(200),
+        label = "tile_fill_bottom"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> Color.White.copy(alpha = 0.10f)
+            selected -> Color.White.copy(alpha = 0.44f)
+            else -> Color.White.copy(alpha = 0.18f)
+        },
+        animationSpec = tween(200),
+        label = "tile_border"
+    )
 
     Column(
         modifier = modifier
             .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
             .clip(shape)
-            .background(bgColor)
-            .then(
-                if (selected && enabled && !ext.isAmoled) {
-                    Modifier.drawBehind {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color(0xFF9333EA).copy(alpha = 0.28f),
-                                    Color(0xFF38BDF8).copy(alpha = 0.10f),
-                                    Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.5f, size.height * 0.28f),
-                                radius = size.maxDimension * 0.9f
-                            ),
-                            radius = size.maxDimension * 0.9f,
-                            center = Offset(size.width * 0.5f, size.height * 0.28f)
-                        )
-                    }
-                } else {
-                    Modifier
-                }
+            .background(
+                color = if (ext.isAmoled) Color.Black.copy(alpha = 0.45f)
+                else UpscaleThemeTokens.AuroraBackground.copy(alpha = 0.34f)
             )
-            .border(
-                width = if (selected && enabled) 1.25.dp else 1.dp,
-                brush = borderBrush,
-                shape = shape
-            )
+            .background(Brush.verticalGradient(listOf(fillTop, fillBottom)))
+            .border(width = 0.8.dp, color = borderColor, shape = shape)
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
                 interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(color = ext.cyanGlow),
+                indication = ripple(color = Color.White),
                 onClick = onClick
             )
             .padding(horizontal = 6.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(30.dp)
+                .size(32.dp)
                 .clip(CircleShape)
                 .background(
                     if (selected && enabled) {
-                        Brush.linearGradient(
-                            listOf(
-                                Color(0xFF9333EA).copy(alpha = 0.48f),
-                                Color(0xFF38BDF8).copy(alpha = 0.28f)
-                            )
-                        )
+                        ext.pillActiveBg
                     } else {
-                        Brush.linearGradient(
-                            listOf(
-                                Color(0xFF7C3AED).copy(alpha = 0.20f),
-                                Color(0xFF3B82F6).copy(alpha = 0.14f)
-                            )
-                        )
+                        Color.White.copy(alpha = 0.12f)
                     }
                 ),
             contentAlignment = Alignment.Center
@@ -355,7 +350,11 @@ fun LiquidGlassFeatureTile(
             Icon(
                 imageVector = icon,
                 contentDescription = title,
-                tint = iconTint,
+                tint = when {
+                    !enabled -> Color.White.copy(alpha = 0.36f)
+                    selected -> ext.pillActiveContent
+                    else -> Color.White.copy(alpha = 0.92f)
+                },
                 modifier = Modifier.size(16.dp)
             )
         }
@@ -365,7 +364,7 @@ fun LiquidGlassFeatureTile(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 10.sp
             ),
-            color = if (enabled) Color(0xFFF5F3FF) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            color = if (enabled) Color.White else Color.White.copy(alpha = 0.42f),
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -375,8 +374,8 @@ fun LiquidGlassFeatureTile(
             text = activeLabel,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
             color = when {
-                !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                selected -> ext.cyanGlow
+                !enabled -> Color.White.copy(alpha = 0.36f)
+                selected -> Color.White
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             },
             textAlign = TextAlign.Center,
@@ -387,13 +386,153 @@ fun LiquidGlassFeatureTile(
 }
 
 /**
- * Safely renders the hero artwork background:
- * 1) Optional Eclipse Core `hero_image_url` (fetched/cached safely over HTTPS with built-in HttpURLConnection).
- * 2) Local bundled `res/drawable/upscalex_hero_bg` (plus `drawable-land-nodpi`) looked up dynamically via `getIdentifier`.
- * 3) GPU-friendly Midnight Violet radial glow fallback when neither asset is available.
- *
- * When [bottomScrimOnly] is true, the upper ~55% of the artwork stays completely unobstructed
- * with a smooth bottom-only fade into the active theme background (`#09071A` / `#000000`).
+ * Frosted glass capsule CTA (`RoundedCornerShape(50)`) with a pure-white circular icon badge
+ * on the left, centered label (+ optional subtitle), and subtle `>>>` chevrons on the right.
+ */
+@Composable
+fun FrostedCapsuleCta(
+    text: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+    showChevrons: Boolean = true,
+    testTag: String = ""
+) {
+    val ext = MaterialTheme.upscaleColors
+    val shape = RoundedCornerShape(50)
+
+    val fillBrush = if (enabled) {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (ext.isAmoled) 0.18f else 0.22f),
+                Color.White.copy(alpha = if (ext.isAmoled) 0.08f else 0.10f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.06f),
+                Color.White.copy(alpha = 0.03f)
+            )
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 52.dp)
+            .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
+            .then(
+                if (enabled && !ext.isAmoled) {
+                    Modifier.shadow(
+                        elevation = 16.dp,
+                        shape = shape,
+                        ambientColor = Color.Black.copy(alpha = 0.32f),
+                        spotColor = UpscaleThemeTokens.AuroraPeriwinkle.copy(alpha = 0.42f)
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clip(shape)
+            .background(
+                color = if (ext.isAmoled) Color(0xCC121216) else Color(0x7A271B4A)
+            )
+            .background(fillBrush)
+            .border(
+                width = 0.8.dp,
+                color = Color.White.copy(alpha = if (enabled) 0.34f else 0.12f),
+                shape = shape
+            )
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = Color.White),
+                onClick = onClick
+            )
+            .padding(start = 8.dp, end = 16.dp, top = 7.dp, bottom = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(if (enabled) ext.pillActiveBg else Color.White.copy(alpha = 0.24f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (enabled) ext.pillActiveContent else Color.White.copy(alpha = 0.6f),
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    ),
+                    color = if (enabled) Color.White else Color.White.copy(alpha = 0.48f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                        color = if (enabled) Color.White.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.36f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (showChevrons) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy((-8).dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = if (enabled) 0.34f else 0.14f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = if (enabled) 0.62f else 0.22f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = if (enabled) 0.94f else 0.30f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Safely renders the hero artwork background with optional Ken Burns zoom/fade transform:
+ * 1) Optional Eclipse Core `hero_image_url` (fetched/cached safely over HTTPS with HttpURLConnection).
+ * 2) Static `R.drawable.upscalex_hero_bg` reference so R8 never strips it in release APKs.
  */
 @SuppressLint("DiscouragedApi")
 @Composable
@@ -401,6 +540,8 @@ fun HeroArtworkBackground(
     remoteHeroUrl: String = "",
     modifier: Modifier = Modifier,
     imageAlignment: Alignment = Alignment.Center,
+    imageScale: Float = 1f,
+    imageAlpha: Float = 1f,
     bottomScrimOnly: Boolean = true,
     rightEdgeFade: Boolean = false,
     content: @Composable BoxScope.() -> Unit
@@ -420,14 +561,26 @@ fun HeroArtworkBackground(
         }
     }
 
-    Box(modifier = modifier.background(bgBase)) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(0.dp))
+            .background(bgBase)
+    ) {
+        val imageModifier = Modifier
+            .matchParentSize()
+            .graphicsLayer {
+                scaleX = imageScale
+                scaleY = imageScale
+                alpha = imageAlpha
+            }
+
         if (remoteBitmap != null) {
             Image(
                 bitmap = remoteBitmap!!,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = imageAlignment,
-                modifier = Modifier.matchParentSize()
+                modifier = imageModifier
             )
         } else {
             // Direct static R.drawable reference guarantees R8 never strips upscalex_hero_bg in release APKs
@@ -436,12 +589,11 @@ fun HeroArtworkBackground(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = imageAlignment,
-                modifier = Modifier.matchParentSize()
+                modifier = imageModifier
             )
         }
 
         if (rightEdgeFade) {
-            // Soft right-edge horizontal fade into theme background for side-by-side landscape hero
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -454,7 +606,6 @@ fun HeroArtworkBackground(
                         )
                     )
             )
-            // Subtle bottom edge blend so there is never a hard horizontal cut below landscape artwork
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -467,14 +618,13 @@ fun HeroArtworkBackground(
                     )
             )
         } else {
-            // Smooth bottom-only gradient scrim melting seamlessly into #09071A / #000000
             val scrimBrush = if (bottomScrimOnly) {
                 Brush.verticalGradient(
                     0.00f to Color.Transparent,
                     0.46f to Color.Transparent,
-                    0.66f to bgBase.copy(alpha = 0.72f),
-                    0.86f to bgBase.copy(alpha = 0.96f),
-                    1.00f to bgBase
+                    0.68f to bgBase.copy(alpha = 0.64f),
+                    0.88f to bgBase.copy(alpha = 0.90f),
+                    1.00f to bgBase.copy(alpha = 0.98f)
                 )
             } else {
                 Brush.verticalGradient(
@@ -545,8 +695,9 @@ data class NavTabItem(
 )
 
 /**
- * Midnight Violet bottom navigation bar (`#0B0820`) with subtle top purple hairline
- * and a soft radial violet glow pill behind the active icon & label.
+ * Centered floating frosted glass capsule dock (`RoundedCornerShape(50)`).
+ * Selected tab animates smoothly into a crisp pure-white pill (#FFFFFF) with dark plum icon (#1A1132).
+ * Unselected tabs sit on subtle translucent circles with a clean white dot badge on Queue when active.
  */
 @Composable
 fun LiquidGlassBottomBar(
@@ -556,139 +707,114 @@ fun LiquidGlassBottomBar(
     modifier: Modifier = Modifier
 ) {
     val ext = MaterialTheme.upscaleColors
+    val dockShape = RoundedCornerShape(50)
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(ext.bottomBarSurface)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(start = 24.dp, end = 24.dp, bottom = 14.dp),
+        contentAlignment = Alignment.Center
     ) {
-        // Subtle top purple hairline
-        Box(
+        Row(
             modifier = Modifier
+                .widthIn(max = 360.dp)
                 .fillMaxWidth()
-                .height(0.8.dp)
+                .shadow(
+                    elevation = 18.dp,
+                    shape = dockShape,
+                    ambientColor = Color.Black.copy(alpha = 0.45f),
+                    spotColor = Color.Black.copy(alpha = 0.45f)
+                )
+                .clip(dockShape)
+                .background(ext.bottomBarSurface)
                 .background(
-                    Brush.horizontalGradient(
+                    Brush.verticalGradient(
                         listOf(
-                            Color.Transparent,
-                            ext.bottomBarHairline,
-                            ext.bottomBarHairline,
-                            Color.Transparent
+                            Color.White.copy(alpha = if (ext.isAmoled) 0.08f else 0.14f),
+                            Color.White.copy(alpha = 0.02f)
                         )
                     )
                 )
-        )
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
+                .border(0.8.dp, ext.bottomBarHairline, dockShape)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEach { item ->
                 val isSelected = item.route == selectedRoute
-                val tintColor by animateColorAsState(
+                val pillBg by animateColorAsState(
                     targetValue = if (isSelected) {
-                        Color(0xFFF5F3FF)
+                        ext.pillActiveBg
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        Color.White.copy(alpha = 0.08f)
                     },
-                    animationSpec = tween(200),
-                    label = "nav_tint_${item.route}"
+                    animationSpec = tween(220),
+                    label = "dock_pill_bg_${item.route}"
+                )
+                val iconTint by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        ext.pillActiveContent
+                    } else {
+                        Color.White.copy(alpha = 0.88f)
+                    },
+                    animationSpec = tween(220),
+                    label = "dock_icon_tint_${item.route}"
                 )
 
                 Box(
                     modifier = Modifier
                         .weight(1f)
+                        .height(50.dp)
                         .testTag("nav_tab_${item.route}")
-                        .clip(RoundedCornerShape(18.dp))
-                        .then(
-                            if (isSelected) {
-                                Modifier.drawBehind {
-                                    drawCircle(
-                                        brush = Brush.radialGradient(
-                                            colors = listOf(
-                                                Color(0xFF9333EA).copy(alpha = if (ext.isAmoled) 0.30f else 0.44f),
-                                                Color(0xFFA855F7).copy(alpha = if (ext.isAmoled) 0.14f else 0.22f),
-                                                Color.Transparent
-                                            ),
-                                            center = Offset(size.width * 0.5f, size.height * 0.5f),
-                                            radius = size.maxDimension * 0.62f
-                                        ),
-                                        radius = size.maxDimension * 0.62f,
-                                        center = Offset(size.width * 0.5f, size.height * 0.5f)
-                                    )
-                                }
-                            } else {
-                                Modifier
-                            }
-                        )
+                        .clip(CircleShape)
                         .clickable(
                             role = Role.Tab,
                             interactionSource = remember { MutableInteractionSource() },
-                            indication = ripple(bounded = true, color = Color(0xFFA855F7)),
+                            indication = ripple(bounded = false, radius = 28.dp, color = Color.White),
                             onClick = { onSelect(item.route) }
-                        )
-                        .padding(vertical = 6.dp),
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .then(
-                                    if (isSelected) {
-                                        Modifier
-                                            .background(
-                                                Brush.horizontalGradient(
-                                                    listOf(
-                                                        Color(0xFF9333EA).copy(alpha = if (ext.isAmoled) 0.24f else 0.34f),
-                                                        Color(0xFFA855F7).copy(alpha = if (ext.isAmoled) 0.18f else 0.26f)
-                                                    )
-                                                )
-                                            )
-                                            .border(
-                                                width = 0.8.dp,
-                                                color = Color(0xFFA855F7).copy(alpha = if (ext.isAmoled) 0.40f else 0.55f),
-                                                shape = RoundedCornerShape(50)
-                                            )
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
-                                contentDescription = item.label,
-                                tint = if (isSelected && !ext.isAmoled) Color(0xFFF5F3FF) else tintColor,
-                                modifier = Modifier.size(21.dp)
+                    Box(
+                        modifier = Modifier
+                            .then(
+                                if (isSelected) {
+                                    Modifier.shadow(
+                                        elevation = 10.dp,
+                                        shape = CircleShape,
+                                        ambientColor = Color.White.copy(alpha = 0.45f),
+                                        spotColor = Color.White.copy(alpha = 0.45f)
+                                    )
+                                } else {
+                                    Modifier
+                                }
                             )
-                            if (item.badgeCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(ext.cyanGlow)
-                                )
-                            }
-                        }
-                        Text(
-                            text = item.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                            .clip(CircleShape)
+                            .background(pillBg)
+                            .padding(
+                                horizontal = if (isSelected) 18.dp else 12.dp,
+                                vertical = 10.dp
                             ),
-                            color = tintColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
+                            contentDescription = item.label,
+                            tint = iconTint,
+                            modifier = Modifier.size(22.dp)
                         )
+                        if (item.badgeCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isSelected) ext.pillActiveContent else ext.cyanGlow
+                                    )
+                            )
+                        }
                     }
                 }
             }
@@ -698,7 +824,7 @@ fun LiquidGlassBottomBar(
 
 /**
  * Solid opaque modal dialog container obeying UpscaleX Pro contrast rules:
- * 100% solid `MaterialTheme.colorScheme.surface` (`#130E2B` / `#101010`) + 1dp `outline` border + 0.68f black scrim.
+ * 100% solid `MaterialTheme.colorScheme.surface` (`#1E1538` / `#101010`) + 0.8dp hairline border + dark scrim.
  */
 @Composable
 fun SolidGlassDialog(
@@ -735,9 +861,9 @@ fun SolidGlassDialog(
                         indication = null,
                         onClick = {}
                     ),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(26.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.18f)),
                 tonalElevation = 0.dp,
                 shadowElevation = 24.dp
             ) {
@@ -751,21 +877,20 @@ fun SolidGlassDialog(
 }
 
 /**
- * Luminous gradient CTA button (`#9333EA` -> `#6366F1` -> `#3B82F6`)
- * with glowing 1.5dp border (`#C084FC` -> `#38BDF8`) and subtle purple outer glow.
+ * Frosted Aurora Glass primary button used in UpdateBottomSheet and secondary primary CTAs.
  */
 @Composable
 fun GlowingGradientButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    shape: Shape = RoundedCornerShape(20.dp),
+    shape: Shape = RoundedCornerShape(50),
     testTag: String = "",
     content: @Composable BoxScope.() -> Unit
 ) {
     val ext = MaterialTheme.upscaleColors
     val brush = if (enabled) {
-        Brush.horizontalGradient(
+        Brush.verticalGradient(
             listOf(
                 ext.buttonGradientStart,
                 ext.buttonGradientMid,
@@ -795,12 +920,12 @@ fun GlowingGradientButton(
         modifier = modifier
             .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
             .then(
-                if (enabled) {
+                if (enabled && !ext.isAmoled) {
                     Modifier.shadow(
-                        elevation = 18.dp,
+                        elevation = 14.dp,
                         shape = shape,
-                        ambientColor = ext.buttonGlowColor,
-                        spotColor = ext.buttonGlowColor
+                        ambientColor = ext.buttonGlowColor.copy(alpha = 0.5f),
+                        spotColor = ext.buttonGlowColor.copy(alpha = 0.5f)
                     )
                 } else {
                     Modifier
@@ -810,10 +935,10 @@ fun GlowingGradientButton(
             .background(brush)
             .then(
                 if (glowBorder != null) {
-                    Modifier.border(width = 1.5.dp, brush = glowBorder, shape = shape)
+                    Modifier.border(width = 0.9.dp, brush = glowBorder, shape = shape)
                 } else {
                     Modifier.border(
-                        width = 1.dp,
+                        width = 0.8.dp,
                         color = MaterialTheme.colorScheme.outline,
                         shape = shape
                     )

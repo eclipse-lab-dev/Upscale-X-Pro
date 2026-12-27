@@ -11,6 +11,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
@@ -48,6 +55,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -57,6 +65,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.UpscaleViewModel
+import com.example.engine.AmbientColorPair
 import com.example.remote.DynamicLabsScreen
 import com.example.remote.EclipseRemoteConfig
 import com.example.remote.EclipseRemoteManager
@@ -104,6 +113,8 @@ fun UpscaleXApp(
     val modelStates by viewModel.modelStates.collectAsStateWithLifecycle()
     val selectedOnnxModelId by viewModel.selectedOnnxModelId.collectAsStateWithLifecycle()
     val activeProgress by viewModel.activeProgress.collectAsStateWithLifecycle()
+    val selectedVideoAmbient by viewModel.selectedVideoAmbient.collectAsStateWithLifecycle()
+    val activeJobAmbient by viewModel.activeJobAmbient.collectAsStateWithLifecycle()
     val requestedTab by pendingOpenTab.collectAsStateWithLifecycle()
 
     val remoteConfig by EclipseRemoteManager.config.collectAsState()
@@ -113,6 +124,40 @@ fun UpscaleXApp(
 
     var currentRoute by rememberSaveable { mutableStateOf(Routes.HOME) }
     var showDynamicLabs by rememberSaveable { mutableStateOf(false) }
+
+    // Smoothly transition ambient Aurora mesh colors based on selected video (Home) or active job (Queue)
+    val targetAmbient = when {
+        currentRoute == Routes.HOME && selectedVideoAmbient != null -> selectedVideoAmbient!!
+        currentRoute == Routes.QUEUE && activeJobAmbient != null -> activeJobAmbient!!
+        else -> AmbientColorPair.DefaultAurora
+    }
+    val ambientAnimDuration = if (reduceMotion) 0 else 900
+    val ambientPrimary by animateColorAsState(
+        targetValue = targetAmbient.primary,
+        animationSpec = tween(durationMillis = ambientAnimDuration, easing = FastOutSlowInEasing),
+        label = "live_ambient_primary"
+    )
+    val ambientSecondary by animateColorAsState(
+        targetValue = targetAmbient.secondary,
+        animationSpec = tween(durationMillis = ambientAnimDuration, easing = FastOutSlowInEasing),
+        label = "live_ambient_secondary"
+    )
+
+    val pulseFraction = if (reduceMotion) {
+        0.5f
+    } else {
+        val infinitePulse = rememberInfiniteTransition(label = "aurora_ambient_pulse")
+        val value by infinitePulse.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "aurora_pulse_fraction"
+        )
+        value
+    }
 
     // Track battery optimization status and refresh whenever user returns from Settings
     var isIgnoringBatteryOpt by remember {
@@ -275,19 +320,21 @@ fun UpscaleXApp(
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         val useRail = maxWidth >= 700.dp
 
-                        AmbientGlowBackground {
+                        AmbientGlowBackground(
+                            ambientPrimary = ambientPrimary,
+                            ambientSecondary = ambientSecondary,
+                            pulseFraction = pulseFraction
+                        ) {
                             Scaffold(
                                 containerColor = Color.Transparent,
                                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                                bottomBar = {
-                                    if (!useRail) {
-                                        LiquidGlassBottomBar(
-                                            items = navItems,
-                                            selectedRoute = currentRoute,
-                                            onSelect = { currentRoute = it }
-                                        )
-                                    }
+                                snackbarHost = {
+                                    SnackbarHost(
+                                        hostState = snackbarHostState,
+                                        modifier = Modifier
+                                            .windowInsetsPadding(WindowInsets.navigationBars)
+                                            .padding(bottom = if (useRail) 12.dp else 82.dp)
+                                    )
                                 }
                             ) { innerPadding ->
                                 Row(
@@ -300,7 +347,7 @@ fun UpscaleXApp(
                                             modifier = Modifier
                                                 .fillMaxHeight()
                                                 .windowInsetsPadding(WindowInsets.safeDrawing),
-                                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f)
+                                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
                                         ) {
                                             navItems.forEach { item ->
                                                 val selected = item.route == currentRoute
@@ -330,6 +377,7 @@ fun UpscaleXApp(
                                                 studioState = studioState,
                                                 remoteConfig = remoteConfig,
                                                 queueCount = queueJobs.size,
+                                                reduceMotion = reduceMotion,
                                                 onVideoPicked = viewModel::onVideoPicked,
                                                 onClearVideo = viewModel::clearSelectedVideo,
                                                 onToggle4xBoost = viewModel::toggle4xBoost,
@@ -361,6 +409,9 @@ fun UpscaleXApp(
                                             Routes.QUEUE -> QueueScreen(
                                                 jobs = queueJobs,
                                                 activeProgress = activeProgress,
+                                                ambientPrimary = ambientPrimary,
+                                                ambientSecondary = ambientSecondary,
+                                                pulseFraction = pulseFraction,
                                                 isIgnoringBatteryOptimizations = isIgnoringBatteryOpt,
                                                 onRequestBatteryOptimizationSettings = openBatteryOptimizationSettings,
                                                 onStartJob = startJobWithPermissionCheck,
@@ -409,6 +460,16 @@ fun UpscaleXApp(
                                     }
                                 }
                             }
+
+                            // Floating frosted glass capsule dock overlaid above the bottom safe area
+                            if (!useRail) {
+                                LiquidGlassBottomBar(
+                                    items = navItems,
+                                    selectedRoute = currentRoute,
+                                    onSelect = { currentRoute = it },
+                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                )
+                            }
                         }
                     }
                 }
@@ -437,7 +498,7 @@ fun UpscaleXApp(
                 remoteEnabled = remoteConfig.featureFlags[EclipseRemoteConfig.FLAG_SPLASH_ANIMATION] ?: true,
                 reduceMotion = reduceMotion,
                 durationMs = remoteConfig.remoteVars[EclipseRemoteConfig.VAR_SPLASH_DURATION_MS]
-                    ?.toLongOrNull() ?: 1200L
+                    ?.toLongOrNull() ?: 1450L
             )
         }
     }

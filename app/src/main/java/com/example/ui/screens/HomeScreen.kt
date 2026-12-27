@@ -3,6 +3,9 @@ package com.example.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -57,6 +60,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,13 +89,14 @@ import com.example.remote.EclipseRemoteConfig
 import com.example.remote.RemoteBannerCard
 import com.example.ui.components.AppLauncherIcon
 import com.example.ui.components.BeforeAfterPreviewDialog
-import com.example.ui.components.GlowingGradientButton
+import com.example.ui.components.FrostedCapsuleCta
 import com.example.ui.components.HeroArtworkBackground
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassFeatureTile
 import com.example.ui.components.LiquidGlassPill
 import com.example.ui.components.UpscaleXWordmark
 import com.example.ui.theme.upscaleColors
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
@@ -112,6 +117,7 @@ fun HomeScreen(
     onOpenQueue: () -> Unit,
     onOpenSettings: () -> Unit,
     selectedOnnxModelId: String = "",
+    reduceMotion: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     // Video-only document picker (zero image picker, zero storage permission)
@@ -132,12 +138,35 @@ fun HomeScreen(
     val gpuFastEnabled = remoteConfig.featureFlags[EclipseRemoteConfig.FLAG_GPU_FAST_UPSCALE] ?: true
     val cloudEnabled = remoteConfig.featureFlags[EclipseRemoteConfig.FLAG_CLOUD_WORKER] ?: true
 
+    // Gentle Ken Burns hero artwork fade-in & zoom-out (1.07f -> 1.0f over 750ms)
+    val heroScale = remember { Animatable(if (reduceMotion) 1f else 1.07f) }
+    val heroAlpha = remember { Animatable(if (reduceMotion) 1f else 0.35f) }
+    LaunchedEffect(Unit) {
+        if (!reduceMotion) {
+            launch {
+                heroScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 750, easing = FastOutSlowInEasing)
+                )
+            }
+            launch {
+                heroAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 560, easing = FastOutSlowInEasing)
+                )
+            }
+        } else {
+            heroScale.snapTo(1f)
+            heroAlpha.snapTo(1f)
+        }
+    }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isWide = maxWidth >= 600.dp
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 18.dp),
+            contentPadding = PaddingValues(bottom = 108.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Optional Eclipse Core Remote Banner (shown above hero only when enabled)
@@ -163,6 +192,8 @@ fun HomeScreen(
                 if (isWide) {
                     WideLandscapeHero(
                         heroImageUrl = heroImageUrl,
+                        heroScale = heroScale.value,
+                        heroAlpha = heroAlpha.value,
                         hasBannerAbove = remoteConfig.banner.enabled,
                         queueCount = queueCount,
                         studioState = studioState,
@@ -180,6 +211,8 @@ fun HomeScreen(
                 } else {
                     PortraitFullBleedHero(
                         heroImageUrl = heroImageUrl,
+                        heroScale = heroScale.value,
+                        heroAlpha = heroAlpha.value,
                         hasBannerAbove = remoteConfig.banner.enabled,
                         queueCount = queueCount,
                         studioState = studioState,
@@ -354,6 +387,8 @@ fun HomeScreen(
 @Composable
 private fun PortraitFullBleedHero(
     heroImageUrl: String,
+    heroScale: Float,
+    heroAlpha: Float,
     hasBannerAbove: Boolean,
     queueCount: Int,
     studioState: StudioConfigState,
@@ -371,6 +406,8 @@ private fun PortraitFullBleedHero(
     HeroArtworkBackground(
         remoteHeroUrl = heroImageUrl,
         imageAlignment = Alignment.TopCenter,
+        imageScale = heroScale,
+        imageAlpha = heroAlpha,
         bottomScrimOnly = true,
         modifier = Modifier
             .fillMaxWidth()
@@ -437,6 +474,8 @@ private fun PortraitFullBleedHero(
 @Composable
 private fun WideLandscapeHero(
     heroImageUrl: String,
+    heroScale: Float,
+    heroAlpha: Float,
     hasBannerAbove: Boolean,
     queueCount: Int,
     studioState: StudioConfigState,
@@ -456,12 +495,14 @@ private fun WideLandscapeHero(
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .heightIn(min = 460.dp)
-            .background(MaterialTheme.colorScheme.background)
+            .background(Color.Transparent)
     ) {
         // Left half: Landscape hero artwork with soft right-edge fade into background
         HeroArtworkBackground(
             remoteHeroUrl = heroImageUrl,
             imageAlignment = Alignment.Center,
+            imageScale = heroScale,
+            imageAlpha = heroAlpha,
             bottomScrimOnly = false,
             rightEdgeFade = true,
             modifier = Modifier
@@ -747,58 +788,16 @@ private fun HeroSubtitleStack() {
 
 @Composable
 private fun SelectVideoCta(onClick: () -> Unit) {
-    GlowingGradientButton(
+    FrostedCapsuleCta(
+        text = stringResource(R.string.select_video_title),
+        subtitle = stringResource(R.string.select_video_subtitle),
+        icon = Icons.Rounded.PlayArrow,
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(68.dp),
-        shape = RoundedCornerShape(22.dp),
+            .heightIn(min = 60.dp),
         testTag = "select_video_button"
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.20f))
-                    .border(1.dp, Color.White.copy(alpha = 0.42f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.select_video_title),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = Color.White
-                )
-                Text(
-                    text = stringResource(R.string.select_video_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.88f)
-                )
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(26.dp)
-            )
-        }
-    }
+    )
 }
 
 @Composable
@@ -879,8 +878,9 @@ private fun VideoJobConfigCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("video_job_config_card"),
+        shape = RoundedCornerShape(26.dp),
         strong = true,
-        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
+        borderColor = Color.White.copy(alpha = 0.24f)
     ) {
         Column(
             modifier = Modifier
@@ -1035,22 +1035,22 @@ private fun VideoJobConfigCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(18.dp))
                             .background(
                                 if (selected && enabled) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+                                    Color.White.copy(alpha = 0.16f)
                                 } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                    Color.White.copy(alpha = 0.06f)
                                 }
                             )
                             .border(
-                                width = 1.dp,
+                                width = 0.8.dp,
                                 color = if (selected && enabled) {
-                                    MaterialTheme.colorScheme.primary
+                                    Color.White.copy(alpha = 0.42f)
                                 } else {
-                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                                    Color.White.copy(alpha = 0.14f)
                                 },
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(18.dp)
                             )
                             .clickable(enabled = enabled) { onSelectEngine(engine) }
                             .padding(horizontal = 12.dp, vertical = 11.dp),
@@ -1157,31 +1157,15 @@ private fun VideoJobConfigCard(
             }
 
             // Primary Action: Add to Upscale Queue
-            GlowingGradientButton(
+            FrostedCapsuleCta(
+                text = "Add to Upscale Queue",
+                icon = Icons.Rounded.AddToQueue,
                 onClick = onAddToQueue,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(16.dp),
+                    .heightIn(min = 54.dp),
                 testTag = "add_to_queue_button"
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AddToQueue,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = "Add to Upscale Queue",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White
-                    )
-                }
-            }
+            )
         }
     }
 }
@@ -1202,28 +1186,29 @@ private fun OptionChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val ext = MaterialTheme.upscaleColors
     Box(
         modifier = modifier
             .height(48.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(50))
             .background(
                 if (selected) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+                    ext.pillActiveBg
                 } else {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                    Color.White.copy(alpha = 0.08f)
                 }
             )
             .border(
-                width = 1.dp,
+                width = 0.8.dp,
                 color = if (selected) {
-                    MaterialTheme.colorScheme.primary
+                    Color.White
                 } else {
-                    MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                    Color.White.copy(alpha = 0.16f)
                 },
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(50)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp),
+            .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -1231,7 +1216,7 @@ private fun OptionChip(
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             ),
-            color = if (selected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+            color = if (selected) ext.pillActiveContent else Color.White.copy(alpha = 0.90f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
