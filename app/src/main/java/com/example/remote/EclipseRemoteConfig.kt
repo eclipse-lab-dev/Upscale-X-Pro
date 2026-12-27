@@ -74,7 +74,7 @@ data class EclipseRemoteConfig(
             VAR_HERO_IMAGE_URL to "",
             VAR_SPLASH_DURATION_MS to "1200",
             VAR_DEFAULT_THEME to "obsidian_blue",
-            VAR_MAX_OUTPUT_HEIGHT to "4320",
+            VAR_MAX_OUTPUT_HEIGHT to "8192",
             VAR_MAX_OUTPUT_BITRATE_MBPS to "60"
         )
 

@@ -232,18 +232,8 @@ private fun CompletedVideoCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val details = buildString {
-                        if (video.inputResolution.isNotBlank() && video.outputResolution.isNotBlank()) {
-                            append("${video.inputResolution} → ${video.outputResolution}")
-                        } else if (video.outputResolution.isNotBlank()) {
-                            append(video.outputResolution)
-                        } else {
-                            append(video.scale)
-                        }
-                        append(" • ${FormatUtils.formatFileSize(video.fileSizeBytes)} • ${video.engine}")
-                    }
                     Text(
-                        text = details,
+                        text = "${FormatUtils.formatFileSize(video.fileSizeBytes)} • ${video.engine}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -260,10 +250,26 @@ private fun CompletedVideoCard(
                     Text(
                         text = video.compactTransitionBadge(),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.upscaleColors.cyanGlow
+                        color = MaterialTheme.upscaleColors.cyanGlow,
+                        maxLines = 1
                     )
                 }
             }
+            val resolutionLine = buildString {
+                if (video.inputResolution.isNotBlank() && video.outputResolution.isNotBlank()) {
+                    append("${video.inputResolution} → ${video.outputResolution}")
+                } else if (video.outputResolution.isNotBlank()) {
+                    append(video.outputResolution)
+                } else {
+                    append(video.scale)
+                }
+            }
+            Text(
+                text = resolutionLine,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.fillMaxWidth()
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,

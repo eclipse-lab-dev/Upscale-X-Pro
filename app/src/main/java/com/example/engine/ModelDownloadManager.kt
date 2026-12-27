@@ -52,24 +52,29 @@ enum class EsrganModelSpec(
     ),
     ESRGAN_ANIME_X4(
         id = "esrgan_anime_x4",
-        displayName = "Real-ESRGAN Anime x4",
+        displayName = "Real-ESRGAN Fast x4 (Default)",
         fileName = "realesrgan_anime_x4.onnx",
         remoteVarKey = EclipseRemoteConfig.VAR_ESRGAN_ANIME_URL,
         defaultUrl = "https://huggingface.co/vlad-grig/realesr-general-x4v3-onnx/resolve/main/onnx/model.onnx",
         scaleMultiplier = 4,
-        description = "Fast mobile 4x model for anime & general video (~4.9 MB)"
+        description = "Fast compact mobile model (realesr-general-x4v3, ~4.9 MB)"
     );
 
     fun resolveUrl(): String =
         EclipseRemoteManager.getVar(remoteVarKey, "").trim().ifBlank { defaultUrl }
 
     companion object {
-        fun forSelection(scale: ScaleFactor, profile: ContentProfile): EsrganModelSpec {
-            return when {
-                profile == ContentProfile.ANIME -> ESRGAN_ANIME_X4
-                scale == ScaleFactor.X2 -> ESRGAN_X2
-                else -> ESRGAN_X4
-            }
+        fun fromId(id: String?): EsrganModelSpec? =
+            entries.firstOrNull { it.id == id }
+
+        fun forSelection(
+            scale: ScaleFactor,
+            profile: ContentProfile,
+            preferredModelId: String? = null
+        ): EsrganModelSpec {
+            // Respect explicit model selection if chosen by the user, otherwise default to fast 4.9 MB model
+            fromId(preferredModelId)?.let { return it }
+            return ESRGAN_ANIME_X4
         }
     }
 }

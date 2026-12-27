@@ -123,7 +123,11 @@ object VideoPipelineOrchestrator {
 
             // Local Engine pipeline (Real-ESRGAN AI ONNX or GPU Fast-AI)
             val onnxEngine: OnnxRealEsrganEngine? = if (job.engine == UpscaleEngine.REAL_ESRGAN_ONNX) {
-                val spec = EsrganModelSpec.forSelection(job.scale, job.profile)
+                val spec = EsrganModelSpec.forSelection(
+                    scale = job.scale,
+                    profile = job.profile,
+                    preferredModelId = prefs.selectedOnnxModelId.value
+                )
                 var modelFile = ModelDownloadManager.getDownloadedModelFile(appContext, spec)
                 if (modelFile == null) {
                     emit(UpscaleJobProgress(job.id, "Downloading AI model (${spec.displayName})...", 0.01f))
@@ -285,9 +289,9 @@ object VideoPipelineOrchestrator {
             // Output bitrate calculated from Quality preset and capped by Eclipse Core remote var
             val maxMbps = EclipseRemoteManager.getVar(
                 EclipseRemoteConfig.VAR_MAX_OUTPUT_BITRATE_MBPS,
-                "24"
-            ).toIntOrNull()?.coerceIn(2, 120) ?: 24
-            val pixelRatio = ((targetW.toDouble() * targetH.toDouble()) / (1920.0 * 1080.0)).coerceIn(0.4, 4.0)
+                "60"
+            ).toIntOrNull()?.coerceIn(2, 160) ?: 60
+            val pixelRatio = ((targetW.toDouble() * targetH.toDouble()) / (1920.0 * 1080.0)).coerceIn(0.4, 8.0)
             val baseMbps = if (job.quality == BitrateQuality.ULTRA) 16.0 else 9.0
             val targetBitrateBps = ((baseMbps * pixelRatio).coerceIn(2.0, maxMbps.toDouble()) * 1_000_000.0).toInt()
 
@@ -304,7 +308,7 @@ object VideoPipelineOrchestrator {
             encoder.start()
 
             gpuUpscaler = GpuShaderUpscaler().apply {
-                attachWindowSurface(encoderInputSurface, targetW, targetH)
+                attachWindowSurface(encoderInputSurface, encResult.encodeWidth, encResult.encodeHeight)
             }
 
             // Configure decoder using flexible YUV420 Image output
@@ -317,7 +321,11 @@ object VideoPipelineOrchestrator {
                 start()
             }
 
-            muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).apply {
+                if (encResult.rotateForPortrait) {
+                    setOrientationHint(90)
+                }
+            }
             var muxerVideoTrack = -1
             var muxerAudioTrack = -1
             var muxerStarted = false
@@ -390,17 +398,46 @@ object VideoPipelineOrchestrator {
 
                                     val ptsNs = decInfo.presentationTimeUs.coerceAtLeast(0L) * 1000L
                                     if (onnxEngine != null) {
+                                        val frameSpan = 0.91f / maxOf(estimatedTotalFrames, 1).toFloat()
+                                        var lastTileEmitMs = 0L
                                         val upscaled = onnxEngine.upscaleFrame(
                                             source = frameBitmap,
                                             targetWidth = targetW,
                                             targetHeight = targetH,
-                                            onCancelCheck = isCancelled
+                                            onCancelCheck = isCancelled,
+                                            onTileProgress = { completedTiles, totalTiles ->
+                                                val nowTileMs = System.currentTimeMillis()
+                                                if (completedTiles == 1 ||
+                                                    completedTiles == totalTiles ||
+                                                    nowTileMs - lastTileEmitMs >= 160L
+                                                ) {
+                                                    lastTileEmitMs = nowTileMs
+                                                    val tileFrac = completedTiles.toFloat() / totalTiles.coerceAtLeast(1).toFloat()
+                                                    val overallFrac = (0.03f + (processedFrames + tileFrac) * frameSpan)
+                                                        .coerceIn(0.03f, 0.94f)
+                                                    val stageLabel = if (processedFrames == 0) {
+                                                        "AI Frame 1 • tile $completedTiles/$totalTiles"
+                                                    } else {
+                                                        "$engineStageLabel • tile $completedTiles/$totalTiles"
+                                                    }
+                                                    onEmit(
+                                                        UpscaleJobProgress(
+                                                            jobId = job.id,
+                                                            stage = stageLabel,
+                                                            progressFraction = overallFrac,
+                                                            processedFrames = processedFrames,
+                                                            totalFrames = estimatedTotalFrames
+                                                        )
+                                                    )
+                                                }
+                                            }
                                         )
                                         gpuUpscaler.renderToAttachedSurface(
                                             source = upscaled,
                                             profile = job.profile,
                                             presentationTimeNs = ptsNs,
-                                            usePassthroughOnly = true
+                                            usePassthroughOnly = true,
+                                            rotateForPortrait = encResult.rotateForPortrait
                                         )
                                         upscaled.recycle()
                                     } else {
@@ -408,7 +445,8 @@ object VideoPipelineOrchestrator {
                                             source = frameBitmap,
                                             profile = job.profile,
                                             presentationTimeNs = ptsNs,
-                                            usePassthroughOnly = false
+                                            usePassthroughOnly = false,
+                                            rotateForPortrait = encResult.rotateForPortrait
                                         )
                                     }
                                     if (frameBitmap !== rawBitmap) frameBitmap.recycle()
@@ -594,11 +632,20 @@ object VideoPipelineOrchestrator {
         return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
     }
 
-    private data class EncoderSelection(val codec: MediaCodec, val mime: String)
+    private data class EncoderSelection(
+        val codec: MediaCodec,
+        val mime: String,
+        val encodeWidth: Int,
+        val encodeHeight: Int,
+        val rotateForPortrait: Boolean
+    )
 
     /**
-     * Safely initializes a hardware MediaCodec video encoder, falling back from HEVC to H.264
-     * and clamping bitrate if the device rejects an unsupported profile, color format, or bitrate.
+     * Safely initializes a hardware MediaCodec video encoder:
+     * 1) Tries preferred MIME (HEVC/AVC) then alternate MIME at exact `(targetW, targetH)`.
+     * 2) For portrait targets `(targetH > targetW)`, falls back to rotated `(targetH, targetW)`
+     *    paired with `MediaMuxer.setOrientationHint(90)` so 4K portrait encodes cleanly on chips
+     *    that enforce landscape `encMaxW > encMaxH` limits.
      */
     private fun createVideoEncoderWithFallback(
         preferredMime: String,
@@ -609,36 +656,47 @@ object VideoPipelineOrchestrator {
     ): EncoderSelection {
         val mimes = buildList {
             add(preferredMime)
-            if (preferredMime != MediaFormat.MIMETYPE_VIDEO_AVC) {
-                add(MediaFormat.MIMETYPE_VIDEO_AVC)
+            val alt = if (preferredMime == MediaFormat.MIMETYPE_VIDEO_HEVC) {
+                MediaFormat.MIMETYPE_VIDEO_AVC
+            } else {
+                MediaFormat.MIMETYPE_VIDEO_HEVC
+            }
+            add(alt)
+        }
+        val dimensionAttempts = buildList {
+            add(Triple(targetW, targetH, false))
+            if (targetH > targetW) {
+                add(Triple(targetH, targetW, true))
             }
         }
         val bitrateCandidates = listOf(
-            targetBitrateBps.coerceIn(1_500_000, 48_000_000),
-            (targetBitrateBps / 2).coerceIn(1_500_000, 16_000_000),
-            6_000_000
+            targetBitrateBps.coerceIn(1_500_000, 60_000_000),
+            (targetBitrateBps / 2).coerceIn(1_500_000, 24_000_000),
+            8_000_000
         ).distinct()
 
         var lastError: Throwable? = null
-        for (mime in mimes) {
-            for (bitrate in bitrateCandidates) {
-                var candidate: MediaCodec? = null
-                try {
-                    val format = MediaFormat.createVideoFormat(mime, targetW, targetH).apply {
-                        setInteger(
-                            MediaFormat.KEY_COLOR_FORMAT,
-                            MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
-                        )
-                        setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-                        setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+        for ((encW, encH, rotatePortrait) in dimensionAttempts) {
+            for (mime in mimes) {
+                for (bitrate in bitrateCandidates) {
+                    var candidate: MediaCodec? = null
+                    try {
+                        val format = MediaFormat.createVideoFormat(mime, encW, encH).apply {
+                            setInteger(
+                                MediaFormat.KEY_COLOR_FORMAT,
+                                MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
+                            )
+                            setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                        }
+                        candidate = MediaCodec.createEncoderByType(mime)
+                        candidate.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                        return EncoderSelection(candidate, mime, encW, encH, rotatePortrait)
+                    } catch (t: Throwable) {
+                        lastError = t
+                        runCatching { candidate?.release() }
                     }
-                    candidate = MediaCodec.createEncoderByType(mime)
-                    candidate.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                    return EncoderSelection(candidate, mime)
-                } catch (t: Throwable) {
-                    lastError = t
-                    runCatching { candidate?.release() }
                 }
             }
         }

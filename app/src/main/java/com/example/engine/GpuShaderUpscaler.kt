@@ -179,7 +179,8 @@ class GpuShaderUpscaler : Closeable {
         source: Bitmap,
         profile: ContentProfile,
         presentationTimeNs: Long,
-        usePassthroughOnly: Boolean = false
+        usePassthroughOnly: Boolean = false,
+        rotateForPortrait: Boolean = false
     ) {
         require(boundWindowSurface != null && eglSurface !== EGL14.EGL_NO_SURFACE) {
             "No encoder window surface attached"
@@ -190,7 +191,8 @@ class GpuShaderUpscaler : Closeable {
             height = surfaceHeight,
             profile = profile,
             flipVertical = true,
-            usePassthroughOnly = usePassthroughOnly
+            usePassthroughOnly = usePassthroughOnly,
+            rotateForPortrait = rotateForPortrait
         )
         EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, presentationTimeNs)
         EGL14.eglSwapBuffers(eglDisplay, eglSurface)
@@ -202,7 +204,8 @@ class GpuShaderUpscaler : Closeable {
         height: Int,
         profile: ContentProfile,
         flipVertical: Boolean,
-        usePassthroughOnly: Boolean
+        usePassthroughOnly: Boolean,
+        rotateForPortrait: Boolean = false
     ) {
         GLES30.glViewport(0, 0, width, height)
         GLES30.glClearColor(0f, 0f, 0f, 1f)
@@ -214,7 +217,12 @@ class GpuShaderUpscaler : Closeable {
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, source, 0)
 
         texCoordBuffer.clear()
-        texCoordBuffer.put(if (flipVertical) TEX_COORDS_FLIPPED else TEX_COORDS_NORMAL)
+        val coords = when {
+            flipVertical && rotateForPortrait -> TEX_COORDS_ROTATE_270_FLIPPED
+            flipVertical -> TEX_COORDS_FLIPPED
+            else -> TEX_COORDS_NORMAL
+        }
+        texCoordBuffer.put(coords)
         texCoordBuffer.position(0)
 
         val (sharpness, denoise, edgeBoost) = if (usePassthroughOnly) {
@@ -357,6 +365,14 @@ class GpuShaderUpscaler : Closeable {
             1f, 1f,
             0f, 0f,
             1f, 0f
+        )
+
+        // Encodes frame rotated 90° CCW so MediaMuxer orientationHint=90 displays portrait upright
+        private val TEX_COORDS_ROTATE_270_FLIPPED = floatArrayOf(
+            0f, 0f,
+            0f, 1f,
+            1f, 0f,
+            1f, 1f
         )
 
         private const val VERTEX_SHADER = """#version 300 es

@@ -103,6 +103,7 @@ fun BeforeAfterPreviewDialog(
     profile: ContentProfile,
     codec: OutputCodec,
     maxOutputHeight: Int,
+    preferredModelId: String? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -159,7 +160,7 @@ fun BeforeAfterPreviewDialog(
                 val safeOutW = outW.coerceIn(128, 1920)
                 val safeOutH = outH.coerceIn(128, 1920)
 
-                val modelSpec = EsrganModelSpec.forSelection(scale, profile)
+                val modelSpec = EsrganModelSpec.forSelection(scale, profile, preferredModelId)
                 val modelFile = if (engine == UpscaleEngine.REAL_ESRGAN_ONNX) {
                     ModelDownloadManager.getDownloadedModelFile(context, modelSpec)
                 } else {

@@ -106,9 +106,9 @@ data class SelectedVideoInfo(
     val hasAudio: Boolean = false,
     val audioMimeType: String = "",
     val maxAvcWidth: Int = 4096,
-    val maxAvcHeight: Int = 2160,
-    val maxHevcWidth: Int = 4096,
-    val maxHevcHeight: Int = 2160
+    val maxAvcHeight: Int = 4096,
+    val maxHevcWidth: Int = 7680,
+    val maxHevcHeight: Int = 4320
 ) {
     val effectiveWidth: Int
         get() = if (rotationDegrees == 90 || rotationDegrees == 270) height else width
@@ -138,37 +138,72 @@ data class SelectedVideoInfo(
         else Pair(maxAvcWidth, maxAvcHeight)
     }
 
+    data class TargetResolutionResult(
+        val width: Int,
+        val height: Int,
+        val rawWidth: Int,
+        val rawHeight: Int,
+        val isEncoderCapped: Boolean
+    )
+
+    fun calculateTargetResolutionDetails(
+        scale: ScaleFactor,
+        maxOutputHeight: Int,
+        codec: OutputCodec = OutputCodec.H265
+    ): TargetResolutionResult {
+        val srcW = effectiveWidth
+        val srcH = effectiveHeight
+        if (srcW <= 0 || srcH <= 0) {
+            return TargetResolutionResult(0, 0, 0, 0, false)
+        }
+
+        val rawW = srcW * scale.multiplier
+        val rawH = srcH * scale.multiplier
+
+        val (encMaxW, encMaxH) = maxEncoderResolution(codec)
+        val encLongMax = maxOf(encMaxW, encMaxH).coerceAtLeast(360)
+        val encShortMax = minOf(encMaxW, encMaxH).coerceAtLeast(360)
+        val remoteLongMax = maxOutputHeight.coerceAtLeast(360)
+
+        // Compare longer edge vs maxOf(encMaxW, encMaxH) and shorter edge vs minOf(encMaxW, encMaxH)
+        // so portrait videos are never clamped against a landscape height cap.
+        val capLong = minOf(encLongMax, remoteLongMax)
+        val capShort = encShortMax
+
+        val rawLong = maxOf(rawW, rawH)
+        val rawShort = minOf(rawW, rawH)
+
+        val scaleByLong = if (rawLong > capLong) capLong.toDouble() / rawLong.toDouble() else 1.0
+        val scaleByShort = if (rawShort > capShort) capShort.toDouble() / rawShort.toDouble() else 1.0
+        val fitRatio = minOf(scaleByLong, scaleByShort)
+
+        val isCapped = fitRatio < 0.9999
+        val targetW: Int
+        val targetH: Int
+        if (isCapped) {
+            targetW = floorTo16((rawW * fitRatio).toInt()).coerceAtLeast(16)
+            targetH = floorTo16((rawH * fitRatio).toInt()).coerceAtLeast(16)
+        } else {
+            targetW = alignTo16(rawW).coerceAtLeast(16)
+            targetH = alignTo16(rawH).coerceAtLeast(16)
+        }
+
+        return TargetResolutionResult(
+            width = targetW,
+            height = targetH,
+            rawWidth = rawW,
+            rawHeight = rawH,
+            isEncoderCapped = isCapped
+        )
+    }
+
     fun calculateTargetResolution(
         scale: ScaleFactor,
         maxOutputHeight: Int,
         codec: OutputCodec = OutputCodec.H265
     ): Pair<Int, Int> {
-        val srcW = effectiveWidth
-        val srcH = effectiveHeight
-        if (srcW <= 0 || srcH <= 0) return Pair(0, 0)
-
-        var targetW = srcW * scale.multiplier
-        var targetH = srcH * scale.multiplier
-
-        val (encMaxW, encMaxH) = maxEncoderResolution(codec)
-        val safeMaxH = minOf(maxOutputHeight.coerceAtLeast(360), encMaxH.coerceAtLeast(360))
-        val safeMaxW = encMaxW.coerceAtLeast(360)
-
-        if (targetH > safeMaxH) {
-            val ratio = safeMaxH.toDouble() / targetH.toDouble()
-            targetH = safeMaxH
-            targetW = (targetW * ratio).toInt()
-        }
-        if (targetW > safeMaxW) {
-            val ratio = safeMaxW.toDouble() / targetW.toDouble()
-            targetW = safeMaxW
-            targetH = (targetH * ratio).toInt()
-        }
-
-        // Align strictly to multiples of 16 so hardware MediaCodec encoders never fail
-        targetW = alignTo16(targetW).coerceAtLeast(16)
-        targetH = alignTo16(targetH).coerceAtLeast(16)
-        return Pair(targetW, targetH)
+        val result = calculateTargetResolutionDetails(scale, maxOutputHeight, codec)
+        return Pair(result.width, result.height)
     }
 
     fun formattedTargetLabel(
@@ -182,6 +217,7 @@ data class SelectedVideoInfo(
 
     companion object {
         fun alignTo16(value: Int): Int = ((value + 8) / 16) * 16
+        fun floorTo16(value: Int): Int = (value / 16) * 16
     }
 }
 
@@ -206,14 +242,8 @@ data class UpscaleJob(
     val createdAtMs: Long = System.currentTimeMillis()
 ) {
     fun resolutionBadge(): String {
-        val maxDim = maxOf(targetWidth, targetHeight)
-        return when {
-            maxDim >= 7000 -> "8K"
-            maxDim >= 3600 -> "4K"
-            maxDim >= 2400 -> "2K"
-            maxDim >= 1800 -> "FHD+"
-            else -> scale.label
-        }
+        val tier = ResolutionUtils.tierLabel(targetWidth, targetHeight)
+        return tier.ifBlank { scale.label }
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -291,13 +321,8 @@ data class CompletedVideo(
     val completedAtMs: Long = System.currentTimeMillis()
 ) {
     fun resolutionBadge(): String {
-        val maxDim = maxOf(width, height)
-        return when {
-            maxDim >= 7000 -> "8K"
-            maxDim >= 3600 -> "4K"
-            maxDim >= 2400 -> "2K"
-            else -> scaleLabel
-        }
+        val tier = ResolutionUtils.tierLabel(width, height)
+        return tier.ifBlank { scaleLabel }
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -343,6 +368,35 @@ data class CompletedVideo(
                 emptyList()
             }
         }
+    }
+}
+
+object ResolutionUtils {
+    /**
+     * Standard video tier label computed from the short edge `minOf(width, height)`
+     * so portrait and landscape videos share accurate naming (e.g. 1088x1920 -> 1080p, 2176x3840 -> 4K).
+     */
+    fun tierLabel(width: Int, height: Int): String {
+        if (width <= 0 || height <= 0) return ""
+        val shortEdge = minOf(width, height)
+        return when {
+            shortEdge >= 4320 -> "8K"
+            shortEdge >= 2160 -> "4K"
+            shortEdge >= 1440 -> "1440p"
+            shortEdge >= 1080 -> "1080p"
+            shortEdge >= 720 -> "720p"
+            shortEdge >= 540 -> "576p"
+            shortEdge >= 480 -> "480p"
+            else -> "${shortEdge}p"
+        }
+    }
+
+    fun tierLabelFromString(res: String): String {
+        val parts = res.trim().split('×', 'x', 'X')
+        if (parts.size != 2) return ""
+        val w = parts[0].trim().toIntOrNull() ?: return ""
+        val h = parts[1].trim().toIntOrNull() ?: return ""
+        return tierLabel(w, h)
     }
 }
 

@@ -111,6 +111,7 @@ fun HomeScreen(
     onAddToQueue: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenSettings: () -> Unit,
+    selectedOnnxModelId: String = "",
     modifier: Modifier = Modifier
 ) {
     // Video-only document picker (zero image picker, zero storage permission)
@@ -126,7 +127,7 @@ fun HomeScreen(
 
     val heroImageUrl = remoteConfig.remoteVars[EclipseRemoteConfig.VAR_HERO_IMAGE_URL].orEmpty()
     val maxOutputHeight = remoteConfig.remoteVars[EclipseRemoteConfig.VAR_MAX_OUTPUT_HEIGHT]
-        ?.toIntOrNull() ?: 2160
+        ?.toIntOrNull() ?: 8192
     val esrganEnabled = remoteConfig.featureFlags[EclipseRemoteConfig.FLAG_REALESRGAN_VIDEO_AI] ?: true
     val gpuFastEnabled = remoteConfig.featureFlags[EclipseRemoteConfig.FLAG_GPU_FAST_UPSCALE] ?: true
     val cloudEnabled = remoteConfig.featureFlags[EclipseRemoteConfig.FLAG_CLOUD_WORKER] ?: true
@@ -344,6 +345,7 @@ fun HomeScreen(
             profile = studioState.profile,
             codec = studioState.codec,
             maxOutputHeight = maxOutputHeight,
+            preferredModelId = selectedOnnxModelId,
             onDismiss = { showPreviewDialog = false }
         )
     }
@@ -387,10 +389,21 @@ private fun PortraitFullBleedHero(
                 onOpenSettings = onOpenSettings
             )
 
-            // Generous breathing space so the character's eyes, face, and hand remain 100% unobstructed
-            Spacer(modifier = Modifier.height(230.dp))
+            // Wordmark placed high in the dark purple sakura space above the character's head
+            Spacer(modifier = Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                UpscaleXWordmark(scale = 0.86f)
+            }
 
-            // Wordmark, tagline, CTA, 4 feature tiles, and feature pill cleanly over the bottom scrim
+            // Open transparent space over the character's eyes, face, and hand so nothing overlaps her
+            Spacer(modifier = Modifier.height(198.dp))
+
+            // Subtitle, tagline, CTA, 4 feature tiles, and feature pill cleanly over the bottom scrim
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -399,7 +412,7 @@ private fun PortraitFullBleedHero(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                HeroBrandStack(wordmarkScale = 1.04f)
+                HeroSubtitleStack()
                 SelectVideoCta(onClick = onSelectVideo)
                 FeatureTilesRow(
                     studioState = studioState,
@@ -667,7 +680,17 @@ private fun HeroBrandStack(wordmarkScale: Float) {
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         UpscaleXWordmark(scale = wordmarkScale)
+        HeroSubtitleStack()
+    }
+}
 
+@Composable
+private fun HeroSubtitleStack() {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -922,45 +945,75 @@ private fun VideoJobConfigCard(
             }
 
             // Source -> Target resolution strip
-            Row(
+            val targetRes = video.calculateTargetResolutionDetails(state.scale, maxOutputHeight, state.codec)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.background.copy(alpha = 0.65f))
                     .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column {
-                    Text(
-                        text = "Original",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            text = "Original",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = video.resolutionLabel(),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Text(
-                        text = video.resolutionLabel(),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = "Target (${state.scale.label})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                        Text(
+                            text = if (targetRes.width > 0 && targetRes.height > 0) {
+                                "${targetRes.width}×${targetRes.height}"
+                            } else {
+                                "${state.scale.label} output"
+                            },
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
                 }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "Target (${state.scale.label})",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                    Text(
-                        text = video.formattedTargetLabel(state.scale, maxOutputHeight, state.codec),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.secondary
-                    )
+                if (targetRes.isEncoderCapped) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.End)
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.upscaleColors.warning.copy(alpha = 0.16f))
+                            .border(
+                                0.8.dp,
+                                MaterialTheme.upscaleColors.warning.copy(alpha = 0.55f),
+                                RoundedCornerShape(50)
+                            )
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "Device encoder max",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.upscaleColors.warning
+                        )
+                    }
                 }
             }
 

@@ -31,6 +31,11 @@ class AppPreferences(context: Context) {
     private val _cloudWorkerToken = MutableStateFlow(prefs.getString(KEY_CLOUD_WORKER_TOKEN, "") ?: "")
     val cloudWorkerToken: StateFlow<String> = _cloudWorkerToken.asStateFlow()
 
+    private val _selectedOnnxModelId = MutableStateFlow(
+        prefs.getString(KEY_SELECTED_ONNX_MODEL_ID, DEFAULT_ONNX_MODEL_ID) ?: DEFAULT_ONNX_MODEL_ID
+    )
+    val selectedOnnxModelId: StateFlow<String> = _selectedOnnxModelId.asStateFlow()
+
     fun hasUserSelectedTheme(): Boolean = prefs.contains(KEY_THEME_MODE)
 
     private fun loadThemeMode(): UpscaleThemeMode {
@@ -69,6 +74,12 @@ class AppPreferences(context: Context) {
             .apply()
         _cloudWorkerUrl.value = cleanUrl
         _cloudWorkerToken.value = cleanToken
+    }
+
+    fun setSelectedOnnxModelId(modelId: String) {
+        val clean = modelId.trim().ifBlank { DEFAULT_ONNX_MODEL_ID }
+        prefs.edit().putString(KEY_SELECTED_ONNX_MODEL_ID, clean).apply()
+        _selectedOnnxModelId.value = clean
     }
 
     // Eclipse Core cache helpers
@@ -113,5 +124,7 @@ class AppPreferences(context: Context) {
         private const val KEY_UPDATE_LAST_CHECK_MS = "update_last_check_ms"
         private const val KEY_QUEUE_JSON = "upscale_queue_json"
         private const val KEY_HISTORY_JSON = "upscale_history_json"
+        private const val KEY_SELECTED_ONNX_MODEL_ID = "selected_onnx_model_id"
+        const val DEFAULT_ONNX_MODEL_ID = "esrgan_anime_x4"
     }
 }

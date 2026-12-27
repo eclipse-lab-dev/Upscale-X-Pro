@@ -76,6 +76,8 @@ fun SettingsScreen(
     remoteConfig: EclipseRemoteConfig,
     eclipseSyncStatus: EclipseSyncStatus,
     modelStates: Map<EsrganModelSpec, ModelDownloadState>,
+    selectedOnnxModelId: String,
+    onSelectModel: (EsrganModelSpec) -> Unit,
     isIgnoringBatteryOptimizations: Boolean,
     onRequestBatteryOptimizationSettings: () -> Unit,
     onSelectTheme: (UpscaleThemeMode) -> Unit,
@@ -252,8 +254,10 @@ fun SettingsScreen(
                             val state = modelStates[spec] ?: ModelDownloadState.NotDownloaded
                             ModelDownloadRow(
                                 spec = spec,
+                                isSelected = spec.id == selectedOnnxModelId,
                                 remoteUrlConfigured = remoteUrl.startsWith("https://"),
                                 state = state,
+                                onSelect = { onSelectModel(spec) },
                                 onDownload = { onDownloadModel(spec) },
                                 onCancel = { onCancelModelDownload(spec) },
                                 onDelete = { onDeleteModel(spec) }
@@ -666,8 +670,10 @@ private fun SettingsSwitchRow(
 @Composable
 private fun ModelDownloadRow(
     spec: EsrganModelSpec,
+    isSelected: Boolean,
     remoteUrlConfigured: Boolean,
     state: ModelDownloadState,
+    onSelect: () -> Unit,
     onDownload: () -> Unit,
     onCancel: () -> Unit,
     onDelete: () -> Unit
@@ -676,7 +682,23 @@ private fun ModelDownloadRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f))
+            .background(
+                if (isSelected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f)
+                }
+            )
+            .border(
+                width = if (isSelected) 1.dp else 0.5.dp,
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                },
+                shape = RoundedCornerShape(14.dp)
+            )
+            .clickable { onSelect() }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -686,14 +708,43 @@ private fun ModelDownloadRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = spec.displayName,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isSelected) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.upscaleColors.cyanGlow.copy(alpha = 0.18f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "Active",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.upscaleColors.cyanGlow
+                            )
+                        }
+                    }
+                }
                 Text(
-                    text = spec.displayName,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = spec.description,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 val statusText = when (state) {
                     ModelDownloadState.NotDownloaded -> if (remoteUrlConfigured) {
-                        "Ready to download"
+                        if (isSelected) "Active • Auto-downloads on upscale" else "Tap to select • Ready to download"
                     } else {
                         "URL not set in Eclipse Core (${spec.remoteVarKey})"
                     }

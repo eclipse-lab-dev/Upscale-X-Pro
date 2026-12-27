@@ -267,6 +267,10 @@ class VideoUpscaleForegroundService : Service() {
         val parts = mutableListOf<String>()
         parts.add("${(p.progressFraction * 100f).toInt()}%")
         if (p.totalFrames > 0) parts.add("${p.processedFrames}/${p.totalFrames}f")
+        if (p.stage.contains("tile", ignoreCase = true)) {
+            val tileSuffix = p.stage.substringAfter("•", "").trim()
+            if (tileSuffix.isNotEmpty()) parts.add(tileSuffix)
+        }
         if (p.fps > 0.1f) parts.add("%.1f fps".format(p.fps))
         if (p.etaSeconds > 0L) parts.add("ETA ${NotificationHelper.formatEta(p.etaSeconds)}")
         return if (parts.size == 1 && p.stage.isNotBlank()) p.stage else parts.joinToString(" • ")

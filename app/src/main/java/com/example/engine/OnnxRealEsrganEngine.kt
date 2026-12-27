@@ -14,8 +14,8 @@ import kotlin.math.min
 
 /**
  * Engine 1 — Tiled Real-ESRGAN ONNX Runtime upscaler.
- * Processes frames using overlapping 256×256 input tiles with 16px linear overlap feathering
- * to prevent OutOfMemoryError and eliminate tile seam artifacts.
+ * Uses multi-threaded CPU execution with ALL_OPT (avoiding NNAPI hangs on dynamic shapes),
+ * consistent replicate-padded 128×128 tiles with linear overlap feathering, and per-tile progress callbacks.
  */
 class OnnxRealEsrganEngine(
     private val modelFile: File,
@@ -39,27 +39,15 @@ class OnnxRealEsrganEngine(
         val ortEnv = OrtEnvironment.getEnvironment()
         env = ortEnv
 
-        // Attempt NNAPI execution provider first, with safe fallback to multi-threaded CPU
-        val ortSession = try {
-            val nnapiOpts = OrtSession.SessionOptions().apply {
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
-                addNnapi()
-                setIntraOpNumThreads(maxOf(2, Runtime.getRuntime().availableProcessors() / 2))
-            }
-            val created = ortEnv.createSession(modelFile.absolutePath, nnapiOpts)
-            nnapiOpts.close()
-            activeExecutionProvider = "NNAPI"
-            created
-        } catch (_: Throwable) {
-            val cpuOpts = OrtSession.SessionOptions().apply {
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                setIntraOpNumThreads(maxOf(2, Runtime.getRuntime().availableProcessors().coerceAtMost(6)))
-            }
-            val created = ortEnv.createSession(modelFile.absolutePath, cpuOpts)
-            cpuOpts.close()
-            activeExecutionProvider = "CPU"
-            created
+        // Use multi-threaded CPU execution by default; NNAPI stalls/hangs on HyperOS/Snapdragon/MediaTek
+        val cpuThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+        val cpuOpts = OrtSession.SessionOptions().apply {
+            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            setIntraOpNumThreads(cpuThreads)
         }
+        val ortSession = ortEnv.createSession(modelFile.absolutePath, cpuOpts)
+        cpuOpts.close()
+        activeExecutionProvider = "CPU ${cpuThreads}T"
 
         session = ortSession
         inputName = ortSession.inputNames.firstOrNull()
@@ -69,14 +57,15 @@ class OnnxRealEsrganEngine(
     }
 
     /**
-     * Upscales a single RGB Bitmap using overlapping feathered tiles, returning a Bitmap
-     * scaled precisely to [targetWidth] x [targetHeight].
+     * Upscales a single RGB Bitmap using consistent padded overlapping feathered tiles,
+     * returning a Bitmap scaled precisely to [targetWidth] x [targetHeight].
      */
     fun upscaleFrame(
         source: Bitmap,
         targetWidth: Int,
         targetHeight: Int,
-        onCancelCheck: (() -> Boolean)? = null
+        onCancelCheck: (() -> Boolean)? = null,
+        onTileProgress: ((completedTiles: Int, totalTiles: Int) -> Unit)? = null
     ): Bitmap {
         initialize()
         val ortEnv = env ?: throw IllegalStateException("ORT environment not initialized")
@@ -95,6 +84,8 @@ class OnnxRealEsrganEngine(
             val step = (tileSize - tileOverlap * 2).coerceAtLeast(32)
             val cols = ceil(srcW.toDouble() / step.toDouble()).toInt().coerceAtLeast(1)
             val rows = ceil(srcH.toDouble() / step.toDouble()).toInt().coerceAtLeast(1)
+            val totalTiles = cols * rows
+            var completedTiles = 0
 
             // Discover output scale from the first tile inference
             var inferredScale = 0
@@ -106,6 +97,10 @@ class OnnxRealEsrganEngine(
             var stitchH = 0
 
             val requestedOutputs = Collections.singleton(outputName)
+            val fixedTileW = tileSize
+            val fixedTileH = tileSize
+            val tilePixels = IntArray(fixedTileW * fixedTileH)
+            val inputShape = longArrayOf(1L, 3L, fixedTileH.toLong(), fixedTileW.toLong())
 
             for (row in 0 until rows) {
                 for (col in 0 until cols) {
@@ -123,18 +118,26 @@ class OnnxRealEsrganEngine(
                     val tileEndX = min(contentEndX + tileOverlap, srcW)
                     val tileEndY = min(contentEndY + tileOverlap, srcH)
 
-                    val tw = (tileEndX - tileX).coerceAtLeast(1)
-                    val th = (tileEndY - tileY).coerceAtLeast(1)
+                    val tw = (tileEndX - tileX).coerceIn(1, fixedTileW)
+                    val th = (tileEndY - tileY).coerceIn(1, fixedTileH)
 
-                    val tileBitmap = Bitmap.createBitmap(argbSource, tileX, tileY, tw, th)
                     var inputTensor: OnnxTensor? = null
                     var result: OrtSession.Result? = null
                     try {
-                        val nchwInput = bitmapToNchwFloatBuffer(tileBitmap, tw, th)
+                        val nchwInput = extractPaddedTileToNchw(
+                            source = argbSource,
+                            tileX = tileX,
+                            tileY = tileY,
+                            validW = tw,
+                            validH = th,
+                            paddedW = fixedTileW,
+                            paddedH = fixedTileH,
+                            scratchPixels = tilePixels
+                        )
                         inputTensor = OnnxTensor.createTensor(
                             ortEnv,
                             nchwInput,
-                            longArrayOf(1L, 3L, th.toLong(), tw.toLong())
+                            inputShape
                         )
 
                         result = ortSession.run(
@@ -145,12 +148,12 @@ class OnnxRealEsrganEngine(
                         val outTensor = result[0] as? OnnxTensor
                             ?: throw IllegalStateException("Unexpected ONNX output tensor type")
                         val shape = outTensor.info.shape
-                        val outH = shape.getOrElse(2) { (th * 4).toLong() }.toInt()
-                        val outW = shape.getOrElse(3) { (tw * 4).toLong() }.toInt()
+                        val outH = shape.getOrElse(2) { (fixedTileH * 4).toLong() }.toInt()
+                        val outW = shape.getOrElse(3) { (fixedTileW * 4).toLong() }.toInt()
                         val outBuffer = outTensor.floatBuffer.duplicate().apply { rewind() }
 
                         if (inferredScale == 0) {
-                            inferredScale = (outW / tw).coerceAtLeast(1)
+                            inferredScale = (outW / fixedTileW).coerceAtLeast(1)
                             stitchW = srcW * inferredScale
                             stitchH = srcH * inferredScale
                             val totalPx = stitchW * stitchH
@@ -161,6 +164,8 @@ class OnnxRealEsrganEngine(
                         }
 
                         val scale = inferredScale
+                        val validOutW = (tw * scale).coerceAtMost(outW)
+                        val validOutH = (th * scale).coerceAtMost(outH)
                         val outPlaneSize = outW * outH
                         val outData = FloatArray(outPlaneSize * 3)
                         outBuffer.get(outData, 0, minOf(outData.size, outBuffer.remaining()))
@@ -179,13 +184,13 @@ class OnnxRealEsrganEngine(
                         val bArr = accB!!
                         val wArr = accW!!
 
-                        for (oy in 0 until outH) {
+                        for (oy in 0 until validOutH) {
                             val gy = dstStartY + oy
                             if (gy >= stitchH) break
 
                             val wy = computeFeatherWeight(
                                 index = oy,
-                                length = outH,
+                                length = validOutH,
                                 feather = featherPx,
                                 fadeStart = hasTopOverlap,
                                 fadeEnd = hasBottomOverlap
@@ -194,13 +199,13 @@ class OnnxRealEsrganEngine(
                             val rowOffsetGlobal = gy * stitchW
                             val rowOffsetTile = oy * outW
 
-                            for (ox in 0 until outW) {
+                            for (ox in 0 until validOutW) {
                                 val gx = dstStartX + ox
                                 if (gx >= stitchW) break
 
                                 val wx = computeFeatherWeight(
                                     index = ox,
-                                    length = outW,
+                                    length = validOutW,
                                     feather = featherPx,
                                     fadeStart = hasLeftOverlap,
                                     fadeEnd = hasRightOverlap
@@ -222,8 +227,10 @@ class OnnxRealEsrganEngine(
                     } finally {
                         result?.close()
                         inputTensor?.close()
-                        tileBitmap.recycle()
                     }
+
+                    completedTiles++
+                    onTileProgress?.invoke(completedTiles, totalTiles)
                 }
             }
 
@@ -275,17 +282,48 @@ class OnnxRealEsrganEngine(
         return w.coerceIn(0.01f, 1f)
     }
 
-    private fun bitmapToNchwFloatBuffer(bitmap: Bitmap, w: Int, h: Int): FloatBuffer {
-        val pixels = IntArray(w * h)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        val planeSize = w * h
+    /**
+     * Extracts `[validW x validH]` from [source] and replicate-pads right/bottom edges
+     * into a fixed `[paddedW x paddedH]` NCHW float buffer so tensor shapes stay constant.
+     */
+    private fun extractPaddedTileToNchw(
+        source: Bitmap,
+        tileX: Int,
+        tileY: Int,
+        validW: Int,
+        validH: Int,
+        paddedW: Int,
+        paddedH: Int,
+        scratchPixels: IntArray
+    ): FloatBuffer {
+        source.getPixels(scratchPixels, 0, paddedW, tileX, tileY, validW, validH)
+
+        // Replicate edge pixels across any padding area for artifact-free borders
+        if (validW < paddedW) {
+            for (y in 0 until validH) {
+                val rowOff = y * paddedW
+                val edgePixel = scratchPixels[rowOff + validW - 1]
+                for (x in validW until paddedW) {
+                    scratchPixels[rowOff + x] = edgePixel
+                }
+            }
+        }
+        if (validH < paddedH) {
+            val lastRowOff = (validH - 1) * paddedW
+            for (y in validH until paddedH) {
+                System.arraycopy(scratchPixels, lastRowOff, scratchPixels, y * paddedW, paddedW)
+            }
+        }
+
+        val planeSize = paddedW * paddedH
         val buffer = FloatBuffer.allocate(planeSize * 3)
         val inv255 = 1f / 255f
 
         for (i in 0 until planeSize) {
-            buffer.put(i, ((pixels[i] shr 16) and 0xFF) * inv255)
-            buffer.put(planeSize + i, ((pixels[i] shr 8) and 0xFF) * inv255)
-            buffer.put(planeSize * 2 + i, (pixels[i] and 0xFF) * inv255)
+            val px = scratchPixels[i]
+            buffer.put(i, ((px shr 16) and 0xFF) * inv255)
+            buffer.put(planeSize + i, ((px shr 8) and 0xFF) * inv255)
+            buffer.put(planeSize * 2 + i, (px and 0xFF) * inv255)
         }
         buffer.rewind()
         return buffer
@@ -294,11 +332,10 @@ class OnnxRealEsrganEngine(
     override fun close() {
         runCatching { session?.close() }
         session = null
-        // OrtEnvironment is process-singleton; do not close globally unless desired
     }
 
     companion object {
-        const val DEFAULT_TILE_SIZE = 256
-        const val DEFAULT_TILE_OVERLAP = 16
+        const val DEFAULT_TILE_SIZE = 128
+        const val DEFAULT_TILE_OVERLAP = 12
     }
 }

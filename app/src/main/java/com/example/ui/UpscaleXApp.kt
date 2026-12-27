@@ -102,6 +102,7 @@ fun UpscaleXApp(
     val queueJobs by viewModel.queueJobs.collectAsStateWithLifecycle()
     val historyEntries by viewModel.historyEntries.collectAsStateWithLifecycle()
     val modelStates by viewModel.modelStates.collectAsStateWithLifecycle()
+    val selectedOnnxModelId by viewModel.selectedOnnxModelId.collectAsStateWithLifecycle()
     val activeProgress by viewModel.activeProgress.collectAsStateWithLifecycle()
     val requestedTab by pendingOpenTab.collectAsStateWithLifecycle()
 
@@ -345,7 +346,8 @@ fun UpscaleXApp(
                                                     }
                                                 },
                                                 onOpenQueue = { currentRoute = Routes.QUEUE },
-                                                onOpenSettings = { currentRoute = Routes.SETTINGS }
+                                                onOpenSettings = { currentRoute = Routes.SETTINGS },
+                                                selectedOnnxModelId = selectedOnnxModelId
                                             )
 
                                             Routes.HISTORY -> HistoryScreen(
@@ -375,6 +377,8 @@ fun UpscaleXApp(
                                                 remoteConfig = remoteConfig,
                                                 eclipseSyncStatus = eclipseSyncStatus,
                                                 modelStates = modelStates,
+                                                selectedOnnxModelId = selectedOnnxModelId,
+                                                onSelectModel = viewModel::selectOnnxModel,
                                                 isIgnoringBatteryOptimizations = isIgnoringBatteryOpt,
                                                 onRequestBatteryOptimizationSettings = openBatteryOptimizationSettings,
                                                 onSelectTheme = viewModel::setThemeMode,

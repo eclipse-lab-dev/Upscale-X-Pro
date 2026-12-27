@@ -8,8 +8,6 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.example.data.SelectedVideoInfo
-import com.example.remote.EclipseRemoteConfig
-import com.example.remote.EclipseRemoteManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -129,12 +127,7 @@ object VideoMetadataExtractor {
             runCatching { extractor.release() }
         }
 
-        val remoteCapHeight = EclipseRemoteManager.getVar(
-            EclipseRemoteConfig.VAR_MAX_OUTPUT_HEIGHT,
-            "2160"
-        ).toIntOrNull()?.coerceAtLeast(360) ?: 2160
-
-        val caps = queryEncoderCapabilities(remoteCapHeight)
+        val caps = queryEncoderCapabilities()
 
         SelectedVideoInfo(
             uriString = uri.toString(),
@@ -156,12 +149,12 @@ object VideoMetadataExtractor {
     }
 
     /**
-     * Queries hardware/system video encoder capabilities for H.264 and H.265,
-     * capped by Eclipse Core `max_output_height` and aligned to multiples of 16.
+     * Queries true maximum hardware/system video encoder capabilities for H.264 and H.265
+     * without prematurely clamping height against a landscape ceiling.
      */
-    fun queryEncoderCapabilities(remoteMaxHeight: Int): EncoderCaps {
-        val avc = findMaxEncoderSize("video/avc", remoteMaxHeight)
-        val hevc = findMaxEncoderSize("video/hevc", remoteMaxHeight)
+    fun queryEncoderCapabilities(): EncoderCaps {
+        val avc = findMaxEncoderSize("video/avc", fallbackW = 4096, fallbackH = 4096)
+        val hevc = findMaxEncoderSize("video/hevc", fallbackW = 7680, fallbackH = 4320)
         return EncoderCaps(
             maxAvcWidth = avc.first,
             maxAvcHeight = avc.second,
@@ -170,10 +163,11 @@ object VideoMetadataExtractor {
         )
     }
 
-    private fun findMaxEncoderSize(mime: String, remoteMaxHeight: Int): Pair<Int, Int> {
-        var bestW = 1920
-        var bestH = 1080
-        var found = false
+    private fun findMaxEncoderSize(mime: String, fallbackW: Int, fallbackH: Int): Pair<Int, Int> {
+        var bestHwW = 0
+        var bestHwH = 0
+        var bestAnyW = 0
+        var bestAnyH = 0
 
         runCatching {
             val codecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
@@ -184,19 +178,43 @@ object VideoMetadataExtractor {
                 val videoCaps = caps.videoCapabilities ?: continue
                 val maxW = videoCaps.supportedWidths.upper
                 val maxH = videoCaps.supportedHeights.upper
-                if (!found || (maxW * maxH) > (bestW * bestH)) {
-                    bestW = maxW
-                    bestH = maxH
-                    found = true
+                if (maxW <= 0 || maxH <= 0) continue
+
+                val area = maxW.toLong() * maxH.toLong()
+                if (area > bestAnyW.toLong() * bestAnyH.toLong()) {
+                    bestAnyW = maxW
+                    bestAnyH = maxH
+                }
+
+                val isHardware = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    info.isHardwareAccelerated
+                } else {
+                    val lowerName = info.name.lowercase()
+                    !lowerName.startsWith("omx.google.") && !lowerName.startsWith("c2.android.")
+                }
+                if (isHardware && area > bestHwW.toLong() * bestHwH.toLong()) {
+                    bestHwW = maxW
+                    bestHwH = maxH
                 }
             }
         }
 
-        val cappedH = minOf(bestH, remoteMaxHeight.coerceAtLeast(360))
-        val alignedW = alignTo16(bestW).coerceAtLeast(16)
-        val alignedH = alignTo16(cappedH).coerceAtLeast(16)
+        val chosenW = when {
+            bestHwW > 0 && bestHwH > 0 -> bestHwW
+            bestAnyW > 0 && bestAnyH > 0 -> bestAnyW
+            else -> fallbackW
+        }
+        val chosenH = when {
+            bestHwW > 0 && bestHwH > 0 -> bestHwH
+            bestAnyW > 0 && bestAnyH > 0 -> bestAnyH
+            else -> fallbackH
+        }
+
+        val alignedW = floorTo16(chosenW).coerceAtLeast(16)
+        val alignedH = floorTo16(chosenH).coerceAtLeast(16)
         return Pair(alignedW, alignedH)
     }
 
     fun alignTo16(value: Int): Int = ((value + 8) / 16) * 16
+    fun floorTo16(value: Int): Int = (value / 16) * 16
 }

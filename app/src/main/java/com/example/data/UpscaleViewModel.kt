@@ -60,6 +60,7 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
     val appOpenAnimation: StateFlow<Boolean> = prefs.appOpenAnimation
     val cloudWorkerUrl: StateFlow<String> = prefs.cloudWorkerUrl
     val cloudWorkerToken: StateFlow<String> = prefs.cloudWorkerToken
+    val selectedOnnxModelId: StateFlow<String> = prefs.selectedOnnxModelId
 
     val modelStates: StateFlow<Map<EsrganModelSpec, ModelDownloadState>> = ModelDownloadManager.states
 
@@ -93,6 +94,11 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
     fun deleteModel(spec: EsrganModelSpec) {
         ModelDownloadManager.deleteModel(getApplication(), spec)
         emitMessage("Removed ${spec.displayName}")
+    }
+
+    fun selectOnnxModel(spec: EsrganModelSpec) {
+        prefs.setSelectedOnnxModelId(spec.id)
+        emitMessage("Active AI model: ${spec.displayName}")
     }
 
     fun onVideoPicked(uri: Uri) {
@@ -196,7 +202,7 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
     fun addSelectedVideoToQueue(): Boolean {
         val state = _studioState.value
         val video = state.selectedVideo ?: return false
-        val maxHeight = EclipseRemoteManager.getIntVar(EclipseRemoteConfig.VAR_MAX_OUTPUT_HEIGHT, 2160)
+        val maxHeight = EclipseRemoteManager.getIntVar(EclipseRemoteConfig.VAR_MAX_OUTPUT_HEIGHT, 8192)
         val (targetW, targetH) = video.calculateTargetResolution(state.scale, maxHeight, state.codec)
 
         val effectiveEngine = ensureEnabledEngine(state.engine) ?: run {
@@ -422,6 +428,10 @@ class UpscaleViewModel(application: Application) : AndroidViewModel(application)
         parts.add("${(p.progressFraction * 100f).toInt()}%")
         if (p.totalFrames > 0) {
             parts.add("${p.processedFrames}/${p.totalFrames}f")
+        }
+        if (p.stage.contains("tile", ignoreCase = true)) {
+            val tileSuffix = p.stage.substringAfter("•", "").trim()
+            if (tileSuffix.isNotEmpty()) parts.add(tileSuffix)
         }
         if (p.fps > 0.1f) {
             parts.add(String.format("%.1f fps", p.fps))

@@ -22,40 +22,14 @@ data class HistoryEntry(
     val createdAtMillis: Long = System.currentTimeMillis()
 ) {
     fun resolutionBadge(): String {
-        val height = outputResolution.substringAfter('×', "").toIntOrNull()
-            ?: outputResolution.substringAfter('x', "").toIntOrNull()
-            ?: 0
-        val width = outputResolution.substringBefore('×', "").toIntOrNull()
-            ?: outputResolution.substringBefore('x', "").toIntOrNull()
-            ?: 0
-        val maxDim = maxOf(width, height)
-        return when {
-            maxDim >= 7000 -> "8K"
-            maxDim >= 3600 -> "4K"
-            maxDim >= 2400 -> "2K"
-            maxDim >= 1800 -> "FHD+"
-            else -> scale
-        }
+        val outLabel = com.example.data.ResolutionUtils.tierLabelFromString(outputResolution)
+        return outLabel.ifBlank { scale }
     }
 
     fun compactTransitionBadge(): String {
-        val inLabel = shortTier(inputResolution)
+        val inLabel = com.example.data.ResolutionUtils.tierLabelFromString(inputResolution)
         val outLabel = resolutionBadge()
         return if (inLabel.isNotBlank()) "$inLabel → $outLabel" else outLabel
-    }
-
-    private fun shortTier(res: String): String {
-        val h = res.substringAfter('×', "").toIntOrNull()
-            ?: res.substringAfter('x', "").toIntOrNull()
-            ?: return ""
-        return when {
-            h >= 2160 -> "4K"
-            h >= 1440 -> "1440p"
-            h >= 1080 -> "1080p"
-            h >= 720 -> "720p"
-            h >= 480 -> "480p"
-            else -> "${h}p"
-        }
     }
 
     fun toJson(): JSONObject = JSONObject().apply {

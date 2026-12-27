@@ -363,11 +363,11 @@ fun LiquidGlassFeatureTile(
             text = title,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 10.5.sp
+                fontSize = 10.sp
             ),
             color = if (enabled) Color(0xFFF5F3FF) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
             textAlign = TextAlign.Center,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             lineHeight = 12.sp
         )
