@@ -1,14 +1,14 @@
 {
   "appId": "upscalexpro",
   "appName": "UpscaleX Pro",
-  "latestVersionName": "1.0.5",
-  "latestVersionCode": 6,
-  "apkUrl": "https://github.com/eclipse-lab-dev/Upscale-X-Pro/releases/download/v1.0.5/UpscaleXPro-v1.0.5.apk",
-  "releaseUrl": "https://github.com/eclipse-lab-dev/Upscale-X-Pro/releases/tag/v1.0.5",
+  "latestVersionName": "1.0.6",
+  "latestVersionCode": 7,
+  "apkUrl": "https://github.com/eclipse-lab-dev/Upscale-X-Pro/releases/download/v1.0.6/UpscaleXPro-v1.0.6.apk",
+  "releaseUrl": "https://github.com/eclipse-lab-dev/Upscale-X-Pro/releases/tag/v1.0.6",
   "releaseNotes": [
-    "Unlocked true 2x (2K) and 4x (4K) video export on 1080p-capped hardware devices via MediaCodecList.ALL_CODECS",
-    "Added hardware-first encoder selection with automatic fallback to built-in Android software encoders (c2.android.hevc/avc, OMX.google.*)",
-    "Kept landscape rotation + orientationHint(90) for portrait 2K/4K outputs so MediaCodec configures reliably",
-    "Synced remote.json with v1.0.5 (build 6) and preserved all v1.0.4 color accuracy and Aurora Glass improvements"
+    "Eliminated OutOfMemoryError in Real-ESRGAN ONNX upscaling by stitching cropped tiles directly onto a native-backed Bitmap via Canvas",
+    "Enabled android:largeHeap for extra memory headroom during high-resolution 2K/4K/8K exports",
+    "Added extra bottom scroll clearance across Home, Queue, History, and Settings so controls never sit behind the floating dock",
+    "Shortened Low-Light profile chip label to fit cleanly on one line and upgraded 1080p-capped AVC lookups to HEVC encoder bounds"
   ]
 }

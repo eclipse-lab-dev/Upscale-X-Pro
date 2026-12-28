@@ -62,7 +62,7 @@ enum class BitrateQuality(val id: String, val label: String) {
 enum class ContentProfile(val id: String, val label: String) {
     LIVE_ACTION("live_action", "Live Action"),
     ANIME("anime", "Anime"),
-    LOW_LIGHT_DENOISE("low_light_denoise", "Low-Light Denoise");
+    LOW_LIGHT_DENOISE("low_light_denoise", "Low-Light");
 
     companion object {
         fun fromId(id: String?): ContentProfile =
@@ -160,12 +160,23 @@ data class SelectedVideoInfo(
         val rawW = srcW * scale.multiplier
         val rawH = srcH * scale.multiplier
 
-        val (encMaxW, encMaxH) = maxEncoderResolution(codec)
+        val (rawEncMaxW, rawEncMaxH) = maxEncoderResolution(codec)
+        // If AVC reports a 1080p cap while HEVC supports >1080p (4K/8K), use the HEVC bounds
+        // so 2x/4x upscales target true high-res output (pipeline falls back to HEVC automatically).
+        val (encMaxW, encMaxH) = if (
+            codec == OutputCodec.H264 &&
+            maxOf(rawEncMaxW, rawEncMaxH) <= 1920 &&
+            maxOf(maxHevcWidth, maxHevcHeight) > 1920
+        ) {
+            Pair(maxHevcWidth, maxHevcHeight)
+        } else {
+            Pair(rawEncMaxW, rawEncMaxH)
+        }
         val encLongMax = maxOf(encMaxW, encMaxH).coerceAtLeast(360)
         val encShortMax = minOf(encMaxW, encMaxH).coerceAtLeast(360)
-        // Guard against legacy 1920/2160 landscape height caps (including cached remote configs)
-        // so portrait 2x/4x targets (e.g. 1440x2560, 2176x3840) are never clamped to 1072x1920.
-        val remoteLongMax = if (maxOutputHeight < 3840) encLongMax else maxOutputHeight
+        // Guard against legacy <4320 landscape height caps (including cached remote configs)
+        // so portrait 2x/4x targets (e.g. 1440x2560, 2144x3840, 2176x3840) are never clamped to 1072x1920.
+        val remoteLongMax = if (maxOutputHeight < 4320) maxOf(encLongMax, 4320) else maxOutputHeight
 
         // Compare longer edge vs maxOf(encMaxW, encMaxH) and shorter edge vs minOf(encMaxW, encMaxH)
         // so portrait videos are never clamped against a landscape height cap.
