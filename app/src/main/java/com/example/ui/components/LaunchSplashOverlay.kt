@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,7 +53,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Process-scoped guard so the cold-start splash animation plays ONLY once per process launch
+ * Process-scoped guard so the cold-start splash animation plays ONCE per cold launch
  * and never replays on rotation or configuration changes.
  */
 object SplashProcessState {
@@ -63,35 +62,25 @@ object SplashProcessState {
 }
 
 /**
- * Cinematic cold-start launch overlay rendered above the initializing Home screen:
- * - Spring scale icon entrance (0.72f -> 1.0f) + fade-in over pulsing Aurora halo
- * - Character-by-character typewriter effect for "UpscaleX Pro" and "4x Video Upscaling"
- *   with a blinking "|" cursor that fades out once typing finishes
+ * Full-screen Aurora cold-start splash overlay rendered immediately on Frame 1:
+ * - Spring scale-in (0.72f -> 1.0f) + glowing Aurora halo behind the rounded app icon
+ * - Typewriter animation for "UpscaleX Pro" and "4x Video Upscaling" with blinking cyan "|" cursor
  * - Subtle diagonal light sweep across the "X"
- * - Snappy ~1.35s-1.6s duration respecting local toggle, Reduce Motion, and Eclipse Core flags
+ * - Holds cleanly for ~1400ms so the full animation is clearly visible, then cross-fades
+ *   smoothly (tween(400)) into HomeScreen
  */
 @Composable
 fun LaunchSplashOverlay(
-    localEnabled: Boolean,
-    remoteEnabled: Boolean,
+    visible: Boolean,
     reduceMotion: Boolean,
-    durationMs: Long,
+    onFinished: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shouldPlayInitial = remember {
-        val enabled = localEnabled && remoteEnabled && !SplashProcessState.hasPlayedThisProcess
-        if (!enabled) {
-            SplashProcessState.hasPlayedThisProcess = true
-        }
-        enabled
-    }
-
-    var visible by remember { mutableStateOf(shouldPlayInitial) }
     if (!visible) return
 
-    val safeDuration = durationMs.coerceIn(1100L, 2600L)
     val fullTitle = "UpscaleX Pro"
     val fullSubtitle = "4x Video Upscaling"
+    val cyanCursorColor = Color(0xFF67E8F9)
 
     val overlayAlpha = remember { Animatable(1f) }
     val iconScale = remember { Animatable(if (reduceMotion) 1f else 0.72f) }
@@ -106,9 +95,9 @@ fun LaunchSplashOverlay(
     val infiniteTransition = rememberInfiniteTransition(label = "splash_cursor_blink")
     val blinkOn by infiniteTransition.animateFloat(
         initialValue = 1f,
-        targetValue = 0.15f,
+        targetValue = 0.12f,
         animationSpec = infiniteRepeatable(
-            animation = tween(320, easing = LinearEasing),
+            animation = tween(300, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "cursor_blink"
@@ -119,12 +108,12 @@ fun LaunchSplashOverlay(
 
         if (reduceMotion) {
             delay(500L)
-            overlayAlpha.animateTo(0f, animationSpec = tween(200))
-            visible = false
+            overlayAlpha.animateTo(0f, animationSpec = tween(250))
+            onFinished()
             return@LaunchedEffect
         }
 
-        // Icon spring pop + fade-in
+        // Smooth spring scale-in + Aurora halo bloom
         launch {
             iconScale.animateTo(
                 targetValue = 1f,
@@ -135,52 +124,55 @@ fun LaunchSplashOverlay(
             )
         }
         launch {
-            iconAlpha.animateTo(1f, animationSpec = tween(280, easing = FastOutSlowInEasing))
+            iconAlpha.animateTo(1f, animationSpec = tween(300, easing = FastOutSlowInEasing))
         }
         launch {
             glowPulse.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(680, easing = FastOutSlowInEasing)
+                animationSpec = tween(720, easing = FastOutSlowInEasing)
             )
             glowPulse.animateTo(
-                targetValue = 0.72f,
-                animationSpec = tween(520, easing = FastOutSlowInEasing)
+                targetValue = 0.78f,
+                animationSpec = tween(680, easing = FastOutSlowInEasing)
             )
         }
 
-        // Typewriter reveal: title (~480ms) then subtitle (~450ms)
-        delay(180L)
+        // Wait briefly so Frame 1 settles after system splash exits
+        delay(120L)
+
+        // Typewriter reveal for "UpscaleX Pro"
         for (i in 1..fullTitle.length) {
             titleCount = i
-            delay(38L)
+            delay(40L)
         }
-        // Subtle light sweep across the "X" right after title finishes
+
+        // Subtle diagonal light sweep across the "X"
         launch {
             lightSweep.animateTo(
                 targetValue = 1.4f,
-                animationSpec = tween(540, easing = FastOutSlowInEasing)
+                animationSpec = tween(560, easing = FastOutSlowInEasing)
             )
         }
+
+        // Typewriter reveal for "4x Video Upscaling"
         for (i in 1..fullSubtitle.length) {
             subtitleCount = i
-            delay(24L)
+            delay(26L)
         }
 
-        // Fade blinking cursor out smoothly once typing finishes
-        cursorAlpha.animateTo(0f, animationSpec = tween(260, easing = FastOutSlowInEasing))
+        // Hold cleanly so the full animation is clearly visible (~1400ms total hold)
+        delay(420L)
+        cursorAlpha.animateTo(0f, animationSpec = tween(240, easing = FastOutSlowInEasing))
 
-        val elapsedApprox = 180L + fullTitle.length * 38L + fullSubtitle.length * 24L + 260L
-        val holdMs = (safeDuration - elapsedApprox).coerceIn(180L, 600L)
-        delay(holdMs)
-
-        overlayAlpha.animateTo(0f, animationSpec = tween(280, easing = FastOutSlowInEasing))
-        visible = false
+        // Smooth cross-fade (400ms) into HomeScreen
+        overlayAlpha.animateTo(0f, animationSpec = tween(400, easing = FastOutSlowInEasing))
+        onFinished()
     }
 
     val ext = MaterialTheme.upscaleColors
     val bg = MaterialTheme.colorScheme.background
-    val haloPrimary = if (ext.isAmoled) Color.White.copy(alpha = 0.14f) else UpscaleThemeTokens.AuroraPeriwinkle
-    val haloRose = if (ext.isAmoled) Color.White.copy(alpha = 0.05f) else UpscaleThemeTokens.AuroraRoseGold
+    val haloPrimary = if (ext.isAmoled) Color.White.copy(alpha = 0.16f) else UpscaleThemeTokens.AuroraPeriwinkle
+    val haloRose = if (ext.isAmoled) Color.White.copy(alpha = 0.06f) else UpscaleThemeTokens.AuroraRoseGold
 
     val typedTitle = fullTitle.take(titleCount)
     val typedSubtitle = fullSubtitle.take(subtitleCount)
@@ -223,12 +215,12 @@ fun LaunchSplashOverlay(
             .graphicsLayer { alpha = overlayAlpha.value }
             .background(bg)
             .drawBehind {
-                val radius = size.minDimension * (0.50f + 0.14f * glowPulse.value)
+                val radius = size.minDimension * (0.52f + 0.14f * glowPulse.value)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            haloPrimary.copy(alpha = (if (ext.isAmoled) 0.20f else 0.44f) * glowPulse.value),
-                            haloRose.copy(alpha = (if (ext.isAmoled) 0.06f else 0.20f) * glowPulse.value),
+                            haloPrimary.copy(alpha = (if (ext.isAmoled) 0.22f else 0.48f) * glowPulse.value),
+                            haloRose.copy(alpha = (if (ext.isAmoled) 0.07f else 0.22f) * glowPulse.value),
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.5f, size.height * 0.44f),
@@ -255,7 +247,7 @@ fun LaunchSplashOverlay(
                     .background(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                haloPrimary.copy(alpha = 0.36f * glowPulse.value),
+                                haloPrimary.copy(alpha = 0.40f * glowPulse.value),
                                 Color.Transparent
                             )
                         ),
@@ -277,7 +269,7 @@ fun LaunchSplashOverlay(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Typewriter Title with subtle light sweep across "X"
+            // Typewriter Title with subtle diagonal light sweep across "X"
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -317,7 +309,7 @@ fun LaunchSplashOverlay(
                             fontSize = 30.sp,
                             fontWeight = FontWeight.Light
                         ),
-                        color = Color.White.copy(alpha = blinkOn * cursorAlpha.value),
+                        color = cyanCursorColor.copy(alpha = blinkOn * cursorAlpha.value),
                         modifier = Modifier.alpha(cursorAlpha.value)
                     )
                 }
@@ -325,7 +317,7 @@ fun LaunchSplashOverlay(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Typewriter Subtitle with blinking cursor that fades out once complete
+            // Typewriter Subtitle with blinking cyan cursor that fades out once complete
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = typedSubtitle,
@@ -342,7 +334,7 @@ fun LaunchSplashOverlay(
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Light
                         ),
-                        color = Color.White.copy(alpha = blinkOn * cursorAlpha.value)
+                        color = cyanCursorColor.copy(alpha = blinkOn * cursorAlpha.value)
                     )
                 }
             }

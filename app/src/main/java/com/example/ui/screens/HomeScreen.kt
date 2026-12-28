@@ -38,7 +38,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudUpload
@@ -620,13 +619,20 @@ private fun MinimalFloatingTopBar(
 
 @Composable
 private fun BrandChip() {
+    val ext = MaterialTheme.upscaleColors
+    val baseFill = if (ext.isAmoled) Color(0xA60E0E10) else Color(0x881A1132)
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(Color(0x8A09071A))
+            .background(baseFill)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f))
+                )
+            )
             .border(
                 width = 0.8.dp,
-                color = Color(0xFF7C3AED).copy(alpha = 0.42f),
+                color = Color.White.copy(alpha = 0.24f),
                 shape = RoundedCornerShape(50)
             )
             .padding(start = 6.dp, end = 14.dp, top = 5.dp, bottom = 5.dp),
@@ -644,7 +650,7 @@ private fun BrandChip() {
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.2).sp
             ),
-            color = Color(0xFFF5F3FF),
+            color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -657,22 +663,26 @@ private fun TopBarActionIcons(
     onOpenQueue: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    val ext = MaterialTheme.upscaleColors
+    val baseFill = if (ext.isAmoled) Color(0xA60E0E10) else Color(0x881A1132)
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         IconButton(
             onClick = onOpenQueue,
             modifier = Modifier
                 .testTag("top_bar_queue_button")
                 .clip(CircleShape)
-                .background(Color(0x8A09071A))
+                .background(baseFill)
+                .background(Color.White.copy(alpha = 0.10f))
+                .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Outlined.Queue,
                     contentDescription = "Open Upscale Queue",
-                    tint = Color(0xFFF5F3FF),
+                    tint = Color.White,
                     modifier = Modifier.size(21.dp)
                 )
                 if (queueCount > 0) {
@@ -681,7 +691,7 @@ private fun TopBarActionIcons(
                             .align(Alignment.TopEnd)
                             .size(16.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
+                            .background(ext.pillActiveBg),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -690,7 +700,7 @@ private fun TopBarActionIcons(
                                 fontSize = 8.5.sp,
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = Color(0xFFF5F3FF)
+                            color = ext.pillActiveContent
                         )
                     }
                 }
@@ -701,12 +711,14 @@ private fun TopBarActionIcons(
             modifier = Modifier
                 .testTag("top_bar_settings_button")
                 .clip(CircleShape)
-                .background(Color(0x8A09071A))
+                .background(baseFill)
+                .background(Color.White.copy(alpha = 0.10f))
+                .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape)
         ) {
             Icon(
                 imageVector = Icons.Outlined.Settings,
                 contentDescription = "Open Settings",
-                tint = Color(0xFFF5F3FF),
+                tint = Color.White,
                 modifier = Modifier.size(21.dp)
             )
         }

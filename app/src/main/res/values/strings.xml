@@ -12,6 +12,6 @@
     <string name="tile_4x_boost">4x Boost</string>
     <string name="tile_hd_quality">HD Quality</string>
     <string name="tile_ai_enhancement">AI Enhance</string>
-    <string name="tile_fast_processing">Fast Processing</string>
+    <string name="tile_fast_processing">Fast Mode</string>
     <string name="about_credit">Built by Rahul Debnath • @eclipse-lab-dev</string>
 </resources>

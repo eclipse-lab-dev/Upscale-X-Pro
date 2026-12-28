@@ -77,6 +77,7 @@ import com.example.ui.components.AmbientGlowBackground
 import com.example.ui.components.LaunchSplashOverlay
 import com.example.ui.components.LiquidGlassBottomBar
 import com.example.ui.components.NavTabItem
+import com.example.ui.components.SplashProcessState
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.QueueScreen
@@ -124,6 +125,9 @@ fun UpscaleXApp(
 
     var currentRoute by rememberSaveable { mutableStateOf(Routes.HOME) }
     var showDynamicLabs by rememberSaveable { mutableStateOf(false) }
+    var showSplash by rememberSaveable {
+        mutableStateOf(viewModel.prefs.appOpenAnimation.value && !SplashProcessState.hasPlayedThisProcess)
+    }
 
     // Smoothly transition ambient Aurora mesh colors based on selected video (Home) or active job (Queue)
     val targetAmbient = when {
@@ -492,13 +496,11 @@ fun UpscaleXApp(
                 )
             }
 
-            // Non-blocking cold-start launch animation overlay (plays once per process launch)
+            // Full-screen Aurora cold-start splash overlay rendered immediately on Frame 1
             LaunchSplashOverlay(
-                localEnabled = appOpenAnimation,
-                remoteEnabled = remoteConfig.featureFlags[EclipseRemoteConfig.FLAG_SPLASH_ANIMATION] ?: true,
+                visible = showSplash,
                 reduceMotion = reduceMotion,
-                durationMs = remoteConfig.remoteVars[EclipseRemoteConfig.VAR_SPLASH_DURATION_MS]
-                    ?.toLongOrNull() ?: 1450L
+                onFinished = { showSplash = false }
             )
         }
     }

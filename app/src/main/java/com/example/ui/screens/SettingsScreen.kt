@@ -159,18 +159,22 @@ fun SettingsScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("theme_option_${mode.storageKey}")
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .clip(RoundedCornerShape(18.dp))
                                         .background(
                                             if (selected) {
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                                androidx.compose.ui.graphics.Color.White.copy(alpha = 0.16f)
                                             } else {
-                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                                androidx.compose.ui.graphics.Color.White.copy(alpha = 0.05f)
                                             }
                                         )
                                         .border(
-                                            1.dp,
-                                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                                            RoundedCornerShape(14.dp)
+                                            0.8.dp,
+                                            if (selected) {
+                                                androidx.compose.ui.graphics.Color.White.copy(alpha = 0.42f)
+                                            } else {
+                                                androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)
+                                            },
+                                            RoundedCornerShape(18.dp)
                                         )
                                         .clickable { onSelectTheme(mode) }
                                         .padding(14.dp),
@@ -193,7 +197,7 @@ fun SettingsScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.CheckCircle,
                                             contentDescription = "Selected",
-                                            tint = MaterialTheme.colorScheme.secondary,
+                                            tint = androidx.compose.ui.graphics.Color.White,
                                             modifier = Modifier.size(22.dp)
                                         )
                                     }
@@ -724,13 +728,13 @@ private fun ModelDownloadRow(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
-                                .background(MaterialTheme.upscaleColors.cyanGlow.copy(alpha = 0.18f))
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                .background(MaterialTheme.upscaleColors.pillActiveBg)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = "Active",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.upscaleColors.cyanGlow
+                                color = MaterialTheme.upscaleColors.pillActiveContent
                             )
                         }
                     }

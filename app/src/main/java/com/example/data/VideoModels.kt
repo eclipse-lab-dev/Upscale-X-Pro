@@ -163,7 +163,9 @@ data class SelectedVideoInfo(
         val (encMaxW, encMaxH) = maxEncoderResolution(codec)
         val encLongMax = maxOf(encMaxW, encMaxH).coerceAtLeast(360)
         val encShortMax = minOf(encMaxW, encMaxH).coerceAtLeast(360)
-        val remoteLongMax = maxOutputHeight.coerceAtLeast(360)
+        // Guard against legacy 1920/2160 landscape height caps (including cached remote configs)
+        // so portrait 2x/4x targets (e.g. 1440x2560, 2176x3840) are never clamped to 1072x1920.
+        val remoteLongMax = if (maxOutputHeight < 3840) encLongMax else maxOutputHeight
 
         // Compare longer edge vs maxOf(encMaxW, encMaxH) and shorter edge vs minOf(encMaxW, encMaxH)
         // so portrait videos are never clamped against a landscape height cap.

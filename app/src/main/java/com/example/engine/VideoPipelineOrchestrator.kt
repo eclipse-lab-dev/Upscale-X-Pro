@@ -7,6 +7,7 @@ import android.graphics.Matrix
 import android.media.Image
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
@@ -329,6 +330,7 @@ object VideoPipelineOrchestrator {
             var muxerVideoTrack = -1
             var muxerAudioTrack = -1
             var muxerStarted = false
+            var decoderOutputFormat: MediaFormat = videoFormat
 
             val decInfo = MediaCodec.BufferInfo()
             val encInfo = MediaCodec.BufferInfo()
@@ -386,13 +388,15 @@ object VideoPipelineOrchestrator {
                 if (!decodeDone) {
                     val outIdx = decoder.dequeueOutputBuffer(decInfo, TIMEOUT_US)
                     when {
-                        outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> { /* no-op */ }
+                        outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            decoderOutputFormat = runCatching { decoder.outputFormat }.getOrDefault(videoFormat)
+                        }
                         outIdx >= 0 -> {
                             val isEos = (decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                             if (decInfo.size > 0) {
                                 val image = decoder.getOutputImage(outIdx)
                                 if (image != null) {
-                                    val rawBitmap = yuvImageToBitmap(image)
+                                    val rawBitmap = yuvImageToBitmap(image, decoderOutputFormat)
                                     image.close()
                                     val frameBitmap = rotateBitmapIfNeeded(rawBitmap, srcRotation)
 
@@ -585,9 +589,32 @@ object VideoPipelineOrchestrator {
         }
     }
 
-    private fun yuvImageToBitmap(image: Image): Bitmap {
+    /**
+     * Converts a decoded YUV_420_888 [Image] to an ARGB_8888 [Bitmap] using exact
+     * BT.709 / BT.601 Limited-Range or Full-Range matrices matching [videoFormat].
+     * Defaults to BT.709 Limited-Range for HD (>= 720p) and BT.601 Limited-Range for SD.
+     */
+    private fun yuvImageToBitmap(image: Image, videoFormat: MediaFormat): Bitmap {
         val w = image.width
         val h = image.height
+
+        val colorStandard = if (videoFormat.containsKey(MediaFormat.KEY_COLOR_STANDARD)) {
+            runCatching { videoFormat.getInteger(MediaFormat.KEY_COLOR_STANDARD) }
+                .getOrDefault(if (maxOf(w, h) >= 720) MediaFormat.COLOR_STANDARD_BT709 else MediaFormat.COLOR_STANDARD_BT601_PAL)
+        } else {
+            if (maxOf(w, h) >= 720) MediaFormat.COLOR_STANDARD_BT709 else MediaFormat.COLOR_STANDARD_BT601_PAL
+        }
+        val colorRange = if (videoFormat.containsKey(MediaFormat.KEY_COLOR_RANGE)) {
+            runCatching { videoFormat.getInteger(MediaFormat.KEY_COLOR_RANGE) }
+                .getOrDefault(MediaFormat.COLOR_RANGE_LIMITED)
+        } else {
+            MediaFormat.COLOR_RANGE_LIMITED
+        }
+
+        val isFullRange = colorRange == MediaFormat.COLOR_RANGE_FULL
+        val isBt709 = colorStandard == MediaFormat.COLOR_STANDARD_BT709 ||
+            colorStandard == MediaFormat.COLOR_STANDARD_BT2020
+
         val yPlane = image.planes[0]
         val uPlane = image.planes[1]
         val vPlane = image.planes[2]
@@ -598,25 +625,49 @@ object VideoPipelineOrchestrator {
 
         val yRowStride = yPlane.rowStride
         val yPixelStride = yPlane.pixelStride
-        val uvRowStride = uPlane.rowStride
-        val uvPixelStride = uPlane.pixelStride
+        val uRowStride = uPlane.rowStride
+        val uPixelStride = uPlane.pixelStride
+        val vRowStride = vPlane.rowStride
+        val vPixelStride = vPlane.pixelStride
 
         val pixels = IntArray(w * h)
         for (y in 0 until h) {
             val yRowOffset = y * yRowStride
-            val uvRowOffset = (y shr 1) * uvRowStride
+            val uvRow = y shr 1
+            val uRowOffset = uvRow * uRowStride
+            val vRowOffset = uvRow * vRowStride
             val outOffset = y * w
             for (x in 0 until w) {
-                val yIdx = yRowOffset + x * yPixelStride
-                val uvIdx = uvRowOffset + (x shr 1) * uvPixelStride
+                val uvCol = x shr 1
+                val yVal = yBuf.get(yRowOffset + x * yPixelStride).toInt() and 0xFF
+                val uVal = (uBuf.get(uRowOffset + uvCol * uPixelStride).toInt() and 0xFF) - 128
+                val vVal = (vBuf.get(vRowOffset + uvCol * vPixelStride).toInt() and 0xFF) - 128
 
-                val yVal = (yBuf.get(yIdx).toInt() and 0xFF)
-                val uVal = (uBuf.get(uvIdx).toInt() and 0xFF) - 128
-                val vVal = (vBuf.get(uvIdx).toInt() and 0xFF) - 128
-
-                val r = (yVal + (1.370705f * vVal)).toInt().coerceIn(0, 255)
-                val g = (yVal - (0.337633f * uVal) - (0.698001f * vVal)).toInt().coerceIn(0, 255)
-                val b = (yVal + (1.732446f * uVal)).toInt().coerceIn(0, 255)
+                val r: Int
+                val g: Int
+                val b: Int
+                if (isFullRange) {
+                    if (isBt709) {
+                        r = (yVal + 1.574800f * vVal).toInt().coerceIn(0, 255)
+                        g = (yVal - 0.187324f * uVal - 0.468124f * vVal).toInt().coerceIn(0, 255)
+                        b = (yVal + 1.855600f * uVal).toInt().coerceIn(0, 255)
+                    } else {
+                        r = (yVal + 1.402000f * vVal).toInt().coerceIn(0, 255)
+                        g = (yVal - 0.344136f * uVal - 0.714136f * vVal).toInt().coerceIn(0, 255)
+                        b = (yVal + 1.772000f * uVal).toInt().coerceIn(0, 255)
+                    }
+                } else {
+                    val yF = (yVal - 16).coerceAtLeast(0) * 1.164383f
+                    if (isBt709) {
+                        r = (yF + 1.792741f * vVal).toInt().coerceIn(0, 255)
+                        g = (yF - 0.213249f * uVal - 0.532909f * vVal).toInt().coerceIn(0, 255)
+                        b = (yF + 2.112402f * uVal).toInt().coerceIn(0, 255)
+                    } else {
+                        r = (yF + 1.596027f * vVal).toInt().coerceIn(0, 255)
+                        g = (yF - 0.391762f * uVal - 0.812968f * vVal).toInt().coerceIn(0, 255)
+                        b = (yF + 2.017232f * uVal).toInt().coerceIn(0, 255)
+                    }
+                }
                 pixels[outOffset + x] = Color.rgb(r, g, b)
             }
         }
@@ -640,12 +691,37 @@ object VideoPipelineOrchestrator {
         val rotateForPortrait: Boolean
     )
 
+    private fun queryEncoderSupportedHeightsUpper(mime: String): Int? {
+        var bestUpper: Int? = null
+        runCatching {
+            val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+            for (info in list.codecInfos) {
+                if (!info.isEncoder) continue
+                if (!info.supportedTypes.any { it.equals(mime, ignoreCase = true) }) continue
+                val caps = runCatching { info.getCapabilitiesForType(mime) }.getOrNull() ?: continue
+                val upperH = caps.videoCapabilities?.supportedHeights?.upper ?: continue
+                val isHardware = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    info.isHardwareAccelerated
+                } else {
+                    val lower = info.name.lowercase()
+                    !lower.startsWith("omx.google.") && !lower.startsWith("c2.android.")
+                }
+                if (isHardware && upperH > (bestUpper ?: 0)) {
+                    bestUpper = upperH
+                }
+            }
+        }
+        return bestUpper
+    }
+
     /**
-     * Safely initializes a hardware MediaCodec video encoder:
-     * 1) Tries preferred MIME (HEVC/AVC) then alternate MIME at exact `(targetW, targetH)`.
-     * 2) For portrait targets `(targetH > targetW)`, falls back to rotated `(targetH, targetW)`
-     *    paired with `MediaMuxer.setOrientationHint(90)` so 4K portrait encodes cleanly on chips
-     *    that enforce landscape `encMaxW > encMaxH` limits.
+     * Safely initializes a hardware MediaCodec video encoder with explicit BT.709 Limited-Range
+     * SDR color metadata.
+     *
+     * For portrait targets (`targetH > targetW`), automatically encodes in rotated landscape
+     * dimensions (`targetH x targetW`) paired with GPU -90° rotation and
+     * `MediaMuxer.setOrientationHint(90)` whenever `targetH` exceeds the encoder's portrait
+     * height limit (`supportedHeights.upper`).
      */
     private fun createVideoEncoderWithFallback(
         preferredMime: String,
@@ -663,39 +739,64 @@ object VideoPipelineOrchestrator {
             }
             add(alt)
         }
-        val dimensionAttempts = buildList {
-            add(Triple(targetW, targetH, false))
-            if (targetH > targetW) {
-                add(Triple(targetH, targetW, true))
-            }
-        }
         val bitrateCandidates = listOf(
             targetBitrateBps.coerceIn(1_500_000, 60_000_000),
             (targetBitrateBps / 2).coerceIn(1_500_000, 24_000_000),
             8_000_000
         ).distinct()
 
+        val colorFlagAttempts = listOf(true, false)
         var lastError: Throwable? = null
-        for ((encW, encH, rotatePortrait) in dimensionAttempts) {
-            for (mime in mimes) {
-                for (bitrate in bitrateCandidates) {
-                    var candidate: MediaCodec? = null
-                    try {
-                        val format = MediaFormat.createVideoFormat(mime, encW, encH).apply {
-                            setInteger(
-                                MediaFormat.KEY_COLOR_FORMAT,
-                                MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
-                            )
-                            setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-                            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+        for (mime in mimes) {
+            val upperH = queryEncoderSupportedHeightsUpper(mime)
+            val mustRotateFirst = targetH > targetW && upperH != null && targetH > upperH
+            val dimensionAttempts = buildList {
+                if (mustRotateFirst) {
+                    add(Triple(targetH, targetW, true))
+                    add(Triple(targetW, targetH, false))
+                } else {
+                    add(Triple(targetW, targetH, false))
+                    if (targetH > targetW) {
+                        add(Triple(targetH, targetW, true))
+                    }
+                }
+            }
+
+            for ((encW, encH, rotatePortrait) in dimensionAttempts) {
+                for (includeColorMeta in colorFlagAttempts) {
+                    for (bitrate in bitrateCandidates) {
+                        var candidate: MediaCodec? = null
+                        try {
+                            val format = MediaFormat.createVideoFormat(mime, encW, encH).apply {
+                                setInteger(
+                                    MediaFormat.KEY_COLOR_FORMAT,
+                                    MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
+                                )
+                                setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                                setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                                if (includeColorMeta) {
+                                    setInteger(
+                                        MediaFormat.KEY_COLOR_STANDARD,
+                                        MediaFormat.COLOR_STANDARD_BT709
+                                    )
+                                    setInteger(
+                                        MediaFormat.KEY_COLOR_RANGE,
+                                        MediaFormat.COLOR_RANGE_LIMITED
+                                    )
+                                    setInteger(
+                                        MediaFormat.KEY_COLOR_TRANSFER,
+                                        MediaFormat.COLOR_TRANSFER_SDR_VIDEO
+                                    )
+                                }
+                            }
+                            candidate = MediaCodec.createEncoderByType(mime)
+                            candidate.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                            return EncoderSelection(candidate, mime, encW, encH, rotatePortrait)
+                        } catch (t: Throwable) {
+                            lastError = t
+                            runCatching { candidate?.release() }
                         }
-                        candidate = MediaCodec.createEncoderByType(mime)
-                        candidate.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                        return EncoderSelection(candidate, mime, encW, encH, rotatePortrait)
-                    } catch (t: Throwable) {
-                        lastError = t
-                        runCatching { candidate?.release() }
                     }
                 }
             }

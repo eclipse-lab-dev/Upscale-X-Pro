@@ -1,15 +1,15 @@
 {
   "appId": "upscalexpro",
   "appName": "UpscaleX Pro",
-  "latestVersionName": "1.0.3",
-  "latestVersionCode": 4,
-  "apkUrl": "https://github.com/eclipse-lab-dev/Upscale-X-Pro/releases/download/v1.0.3/UpscaleXPro-v1.0.3.apk",
-  "releaseUrl": "https://github.com/eclipse-lab-dev/Upscale-X-Pro/releases/tag/v1.0.3",
+  "latestVersionName": "1.0.4",
+  "latestVersionCode": 5,
+  "apkUrl": "https://github.com/eclipse-lab-dev/Upscale-X-Pro/releases/download/v1.0.4/UpscaleXPro-v1.0.4.apk",
+  "releaseUrl": "https://github.com/eclipse-lab-dev/Upscale-X-Pro/releases/tag/v1.0.4",
   "releaseNotes": [
-    "New Aurora Glass default theme with silky multi-stop radial mesh and warm rose-gold glow",
-    "Added floating frosted glass capsule bottom dock with crisp pure-white active pill",
-    "Added cinematic cold-start launch animation with spring icon pop, typewriter text, and X light sweep",
-    "Added Live Video Ambient Color Mode that smoothly shifts Aurora glow to match selected or processing video",
-    "Synced remote.json with v1.0.3 (build 4) and preserved all v1.0.2 upscaling and ONNX fixes"
+    "Fixed washed-out video colors with exact BT.709/BT.601 Limited-Range YUV-to-RGB conversion and BT.709 SDR encoder color metadata",
+    "Fixed color-faithful luma-only CAS sharpening in GPU Fast-AI to prevent saturation or gamma shift",
+    "Fixed true 2x and 4x portrait target resolution (prevents clamping to 1072x1920 / 1088x1920) with automatic rotated landscape encoding",
+    "Fixed cold-launch Aurora splash animation so it plays immediately on Frame 1 with spring icon pop, typewriter text, cyan cursor, and smooth cross-fade",
+    "Polished floating bottom capsule dock with 4 symmetric 48dp circular glass buttons and shortened Fast Mode tile label"
   ]
 }

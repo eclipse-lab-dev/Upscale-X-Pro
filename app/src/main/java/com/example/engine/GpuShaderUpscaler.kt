@@ -397,7 +397,7 @@ class GpuShaderUpscaler : Closeable {
             out vec4 fragColor;
 
             float luma(vec3 c) {
-                return dot(c, vec3(0.299, 0.587, 0.114));
+                return dot(c, vec3(0.2126, 0.7152, 0.0722));
             }
 
             void main() {
@@ -419,44 +419,53 @@ class GpuShaderUpscaler : Closeable {
                 vec3 sw = texture(uTexture, vTexCoord + vec2(-inv.x,  inv.y)).rgb;
                 vec3 se = texture(uTexture, vTexCoord + vec2( inv.x,  inv.y)).rgb;
 
-                // Edge-preserving bilateral denoise (preserves hard edges, smooths flat noise)
-                float sigma = 0.08 + uDenoise * 0.14;
-                float invSigma2 = 1.0 / max(sigma * sigma, 0.0001);
-                vec3 sumC = c;
-                float sumW = 1.0;
+                // Gentle edge-preserving bilateral denoise (zero color/saturation drift)
+                vec3 baseColor = c;
+                if (uDenoise > 0.001) {
+                    float sigma = 0.06 + uDenoise * 0.10;
+                    float invSigma2 = 1.0 / max(sigma * sigma, 0.0001);
+                    vec3 sumC = c;
+                    float sumW = 1.0;
 
-                float wN  = exp(-dot(n  - c, n  - c) * invSigma2) * 0.85;
-                float wS  = exp(-dot(s  - c, s  - c) * invSigma2) * 0.85;
-                float wE  = exp(-dot(e  - c, e  - c) * invSigma2) * 0.85;
-                float wW  = exp(-dot(w  - c, w  - c) * invSigma2) * 0.85;
-                float wNW = exp(-dot(nw - c, nw - c) * invSigma2) * 0.55;
-                float wNE = exp(-dot(ne - c, ne - c) * invSigma2) * 0.55;
-                float wSW = exp(-dot(sw - c, sw - c) * invSigma2) * 0.55;
-                float wSE = exp(-dot(se - c, se - c) * invSigma2) * 0.55;
+                    float wN  = exp(-dot(n  - c, n  - c) * invSigma2) * 0.85;
+                    float wS  = exp(-dot(s  - c, s  - c) * invSigma2) * 0.85;
+                    float wE  = exp(-dot(e  - c, e  - c) * invSigma2) * 0.85;
+                    float wW  = exp(-dot(w  - c, w  - c) * invSigma2) * 0.85;
+                    float wNW = exp(-dot(nw - c, nw - c) * invSigma2) * 0.50;
+                    float wNE = exp(-dot(ne - c, ne - c) * invSigma2) * 0.50;
+                    float wSW = exp(-dot(sw - c, sw - c) * invSigma2) * 0.50;
+                    float wSE = exp(-dot(se - c, se - c) * invSigma2) * 0.50;
 
-                sumC += n * wN + s * wS + e * wE + w * wW + nw * wNW + ne * wNE + sw * wSW + se * wSE;
-                sumW += wN + wS + wE + wW + wNW + wNE + wSW + wSE;
-                vec3 denoised = mix(c, sumC / sumW, uDenoise);
+                    sumC += n * wN + s * wS + e * wE + w * wW + nw * wNW + ne * wNE + sw * wSW + se * wSE;
+                    sumW += wN + wS + wE + wW + wNW + wNE + wSW + wSE;
+                    baseColor = mix(c, sumC / sumW, uDenoise * 0.65);
+                }
 
-                // Contrast-Adaptive Sharpening (CAS)
-                vec3 mn = min(min(min(n, s), min(e, w)), denoised);
-                vec3 mx = max(max(max(n, s), max(e, w)), denoised);
-                vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.001)), 0.0, 1.0);
-                vec3 casWeight = -sqrt(amp) * mix(0.05, 0.22, uSharpness);
-                vec3 sharpened = clamp(
-                    (denoised + (n + s + e + w) * casWeight) / (1.0 + 4.0 * casWeight),
+                // Color-faithful luma-only Contrast-Adaptive Sharpening (CAS)
+                // Preserves exact original hue, saturation, and gamma with zero color shift
+                float lC = luma(baseColor);
+                float lN = luma(n);
+                float lS = luma(s);
+                float lE = luma(e);
+                float lW = luma(w);
+
+                float lMin = min(min(min(lN, lS), min(lE, lW)), lC);
+                float lMax = max(max(max(lN, lS), max(lE, lW)), lC);
+                float amp = clamp(min(lMin, 1.0 - lMax) / max(lMax, 0.001), 0.0, 1.0);
+                float casWeight = -sqrt(amp) * mix(0.04, 0.16, uSharpness);
+                float lSharp = clamp(
+                    (lC + (lN + lS + lE + lW) * casWeight) / (1.0 + 4.0 * casWeight),
                     0.0,
                     1.0
                 );
 
-                // Edge-aware micro contrast boost (tuned stronger for Anime line-art)
-                float gx = luma(e) - luma(w);
-                float gy = luma(s) - luma(n);
-                float edgeMag = clamp(sqrt(gx * gx + gy * gy) * 3.0, 0.0, 1.0);
-                vec3 avgCross = (n + s + e + w) * 0.25;
-                vec3 detail = (denoised - avgCross) * (edgeMag * uEdgeBoost);
+                float gx = lE - lW;
+                float gy = lS - lN;
+                float edgeMag = clamp(sqrt(gx * gx + gy * gy) * 2.5, 0.0, 1.0);
+                float lAvg = (lN + lS + lE + lW) * 0.25;
+                float lDetail = (lSharp - lC) + (lC - lAvg) * (edgeMag * uEdgeBoost * 0.35);
 
-                vec3 result = clamp(sharpened + detail, 0.0, 1.0);
+                vec3 result = clamp(baseColor + vec3(clamp(lDetail, -0.14, 0.14)), 0.0, 1.0);
                 fragColor = vec4(result, 1.0);
             }
         """

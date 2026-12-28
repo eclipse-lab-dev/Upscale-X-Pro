@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -695,9 +696,8 @@ data class NavTabItem(
 )
 
 /**
- * Centered floating frosted glass capsule dock (`RoundedCornerShape(50)`).
- * Selected tab animates smoothly into a crisp pure-white pill (#FFFFFF) with dark plum icon (#1A1132).
- * Unselected tabs sit on subtle translucent circles with a clean white dot badge on Queue when active.
+ * Compact centered floating frosted glass capsule dock (`wrapContentWidth`, `height = 60.dp`, `RoundedCornerShape(50)`).
+ * Renders all 4 navigation items as identical `48.dp × 48.dp` `CircleShape` buttons (no oval stretching).
  */
 @Composable
 fun LiquidGlassBottomBar(
@@ -713,13 +713,13 @@ fun LiquidGlassBottomBar(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(start = 24.dp, end = 24.dp, bottom = 14.dp),
+            .padding(bottom = 14.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
             modifier = Modifier
-                .widthIn(max = 360.dp)
-                .fillMaxWidth()
+                .wrapContentWidth()
+                .height(60.dp)
                 .shadow(
                     elevation = 18.dp,
                     shape = dockShape,
@@ -737,26 +737,26 @@ fun LiquidGlassBottomBar(
                     )
                 )
                 .border(0.8.dp, ext.bottomBarHairline, dockShape)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEach { item ->
                 val isSelected = item.route == selectedRoute
-                val pillBg by animateColorAsState(
+                val circleBg by animateColorAsState(
                     targetValue = if (isSelected) {
                         ext.pillActiveBg
                     } else {
                         Color.White.copy(alpha = 0.08f)
                     },
                     animationSpec = tween(220),
-                    label = "dock_pill_bg_${item.route}"
+                    label = "dock_circle_bg_${item.route}"
                 )
                 val iconTint by animateColorAsState(
                     targetValue = if (isSelected) {
                         ext.pillActiveContent
                     } else {
-                        Color.White.copy(alpha = 0.88f)
+                        Color.White.copy(alpha = 0.90f)
                     },
                     animationSpec = tween(220),
                     label = "dock_icon_tint_${item.route}"
@@ -764,57 +764,47 @@ fun LiquidGlassBottomBar(
 
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
+                        .size(48.dp)
                         .testTag("nav_tab_${item.route}")
+                        .then(
+                            if (isSelected) {
+                                Modifier.shadow(
+                                    elevation = 10.dp,
+                                    shape = CircleShape,
+                                    ambientColor = Color.White.copy(alpha = 0.48f),
+                                    spotColor = Color.White.copy(alpha = 0.48f)
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
                         .clip(CircleShape)
+                        .background(circleBg)
                         .clickable(
                             role = Role.Tab,
                             interactionSource = remember { MutableInteractionSource() },
-                            indication = ripple(bounded = false, radius = 28.dp, color = Color.White),
+                            indication = ripple(bounded = true, radius = 24.dp, color = Color.White),
                             onClick = { onSelect(item.route) }
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .then(
-                                if (isSelected) {
-                                    Modifier.shadow(
-                                        elevation = 10.dp,
-                                        shape = CircleShape,
-                                        ambientColor = Color.White.copy(alpha = 0.45f),
-                                        spotColor = Color.White.copy(alpha = 0.45f)
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .clip(CircleShape)
-                            .background(pillBg)
-                            .padding(
-                                horizontal = if (isSelected) 18.dp else 12.dp,
-                                vertical = 10.dp
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
-                            contentDescription = item.label,
-                            tint = iconTint,
-                            modifier = Modifier.size(22.dp)
+                    Icon(
+                        imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
+                        contentDescription = item.label,
+                        tint = iconTint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    if (item.badgeCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 9.dp, end = 9.dp)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isSelected) ext.pillActiveContent else ext.cyanGlow
+                                )
                         )
-                        if (item.badgeCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isSelected) ext.pillActiveContent else ext.cyanGlow
-                                    )
-                            )
-                        }
                     }
                 }
             }
