@@ -12,6 +12,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import android.os.Build
 import com.example.data.AppPreferences
 import com.example.data.BitrateQuality
 import com.example.data.OutputCodec
@@ -691,22 +692,86 @@ object VideoPipelineOrchestrator {
         val rotateForPortrait: Boolean
     )
 
-    private fun queryEncoderSupportedHeightsUpper(mime: String): Int? {
-        var bestUpper: Int? = null
+    private fun isSoftwareEncoder(info: MediaCodecInfo): Boolean {
+        val lower = info.name.lowercase()
+        val isKnownSw = lower.startsWith("c2.android.") || lower.startsWith("omx.google.")
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            info.isSoftwareOnly || isKnownSw
+        } else {
+            isKnownSw
+        }
+    }
+
+    /**
+     * Scans `MediaCodecList(ALL_CODECS)` and returns the best encoder name for `(mime, encWidth, encHeight)`:
+     *  1) Hardware encoders supporting `(encWidth, encHeight)` first (preferring size+rate match).
+     *  2) Software encoders (`c2.android.hevc.encoder`, `c2.android.avc.encoder`, `OMX.google.*`)
+     *     supporting `(encWidth, encHeight)` (or `areSizeAndRateSupported`) as fallback.
+     */
+    private fun selectEncoderName(
+        mime: String,
+        encWidth: Int,
+        encHeight: Int,
+        fps: Int = 30
+    ): String? {
+        return selectEncoderCandidates(mime, encWidth, encHeight, fps).firstOrNull()
+    }
+
+    private fun selectEncoderCandidates(
+        mime: String,
+        encWidth: Int,
+        encHeight: Int,
+        fps: Int = 30
+    ): List<String> {
+        val hwRate = mutableListOf<String>()
+        val hwSize = mutableListOf<String>()
+        val swRate = mutableListOf<String>()
+        val swSize = mutableListOf<String>()
+
         runCatching {
-            val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+            val list = MediaCodecList(MediaCodecList.ALL_CODECS)
             for (info in list.codecInfos) {
                 if (!info.isEncoder) continue
                 if (!info.supportedTypes.any { it.equals(mime, ignoreCase = true) }) continue
                 val caps = runCatching { info.getCapabilitiesForType(mime) }.getOrNull() ?: continue
-                val upperH = caps.videoCapabilities?.supportedHeights?.upper ?: continue
-                val isHardware = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                    info.isHardwareAccelerated
+                val videoCaps = caps.videoCapabilities ?: continue
+
+                val supportsRate = runCatching {
+                    videoCaps.areSizeAndRateSupported(encWidth, encHeight, fps.toDouble())
+                }.getOrDefault(false)
+                val supportsSize = supportsRate || runCatching {
+                    videoCaps.isSizeSupported(encWidth, encHeight)
+                }.getOrDefault(false)
+
+                if (!supportsSize) continue
+
+                if (isSoftwareEncoder(info)) {
+                    if (supportsRate) swRate.add(info.name) else swSize.add(info.name)
                 } else {
-                    val lower = info.name.lowercase()
-                    !lower.startsWith("omx.google.") && !lower.startsWith("c2.android.")
+                    if (supportsRate) hwRate.add(info.name) else hwSize.add(info.name)
                 }
-                if (isHardware && upperH > (bestUpper ?: 0)) {
+            }
+        }
+
+        return buildList {
+            addAll(hwRate)
+            addAll(hwSize)
+            addAll(swRate)
+            addAll(swSize)
+        }.distinct()
+    }
+
+    private fun queryEncoderSupportedHeightsUpper(mime: String, hardwareOnly: Boolean): Int? {
+        var bestUpper: Int? = null
+        runCatching {
+            val list = MediaCodecList(MediaCodecList.ALL_CODECS)
+            for (info in list.codecInfos) {
+                if (!info.isEncoder) continue
+                if (!info.supportedTypes.any { it.equals(mime, ignoreCase = true) }) continue
+                if (hardwareOnly && isSoftwareEncoder(info)) continue
+                val caps = runCatching { info.getCapabilitiesForType(mime) }.getOrNull() ?: continue
+                val upperH = caps.videoCapabilities?.supportedHeights?.upper ?: continue
+                if (upperH > (bestUpper ?: 0)) {
                     bestUpper = upperH
                 }
             }
@@ -715,13 +780,14 @@ object VideoPipelineOrchestrator {
     }
 
     /**
-     * Safely initializes a hardware MediaCodec video encoder with explicit BT.709 Limited-Range
-     * SDR color metadata.
+     * Safely initializes a video encoder with explicit BT.709 Limited-Range SDR color metadata.
      *
-     * For portrait targets (`targetH > targetW`), automatically encodes in rotated landscape
-     * dimensions (`targetH x targetW`) paired with GPU -90° rotation and
-     * `MediaMuxer.setOrientationHint(90)` whenever `targetH` exceeds the encoder's portrait
-     * height limit (`supportedHeights.upper`).
+     * Uses `MediaCodecList(ALL_CODECS)` with hardware-first -> software-fallback selection:
+     *  1) Tries hardware encoders first at both portrait `(targetW, targetH)` and rotated landscape
+     *     `(targetH, targetW)` (paired with GPU -90° rotation + `MediaMuxer.setOrientationHint(90)`).
+     *  2) If no hardware encoder supports the target size (e.g. 1080p-capped devices), falls back
+     *     to built-in Android software encoders (`c2.android.hevc.encoder` / `c2.android.avc.encoder`
+     *     / `OMX.google.*`) via `MediaCodec.createByCodecName(...)`.
      */
     private fun createVideoEncoderWithFallback(
         preferredMime: String,
@@ -747,62 +813,91 @@ object VideoPipelineOrchestrator {
 
         val colorFlagAttempts = listOf(true, false)
         var lastError: Throwable? = null
-        for (mime in mimes) {
-            val upperH = queryEncoderSupportedHeightsUpper(mime)
-            val mustRotateFirst = targetH > targetW && upperH != null && targetH > upperH
-            val dimensionAttempts = buildList {
-                if (mustRotateFirst) {
-                    add(Triple(targetH, targetW, true))
-                    add(Triple(targetW, targetH, false))
-                } else {
-                    add(Triple(targetW, targetH, false))
-                    if (targetH > targetW) {
+
+        // Phase 1: Hardware encoders across preferred/alt MIME (and rotated landscape for portrait targets).
+        // Phase 2: Software encoders (c2.android.hevc/avc, OMX.google.*) for true 2K/4K on 1080p-capped chips.
+        for (preferHardwarePhase in listOf(true, false)) {
+            for (mime in mimes) {
+                val upperH = queryEncoderSupportedHeightsUpper(mime, hardwareOnly = preferHardwarePhase)
+                val mustRotateFirst = targetH > targetW && upperH != null && targetH > upperH
+                val dimensionAttempts = buildList {
+                    if (mustRotateFirst) {
                         add(Triple(targetH, targetW, true))
+                        add(Triple(targetW, targetH, false))
+                    } else {
+                        add(Triple(targetW, targetH, false))
+                        if (targetH > targetW) {
+                            add(Triple(targetH, targetW, true))
+                        }
                     }
                 }
-            }
 
-            for ((encW, encH, rotatePortrait) in dimensionAttempts) {
-                for (includeColorMeta in colorFlagAttempts) {
-                    for (bitrate in bitrateCandidates) {
-                        var candidate: MediaCodec? = null
-                        try {
-                            val format = MediaFormat.createVideoFormat(mime, encW, encH).apply {
-                                setInteger(
-                                    MediaFormat.KEY_COLOR_FORMAT,
-                                    MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
-                                )
-                                setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-                                setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-                                if (includeColorMeta) {
-                                    setInteger(
-                                        MediaFormat.KEY_COLOR_STANDARD,
-                                        MediaFormat.COLOR_STANDARD_BT709
-                                    )
-                                    setInteger(
-                                        MediaFormat.KEY_COLOR_RANGE,
-                                        MediaFormat.COLOR_RANGE_LIMITED
-                                    )
-                                    setInteger(
-                                        MediaFormat.KEY_COLOR_TRANSFER,
-                                        MediaFormat.COLOR_TRANSFER_SDR_VIDEO
-                                    )
+                for ((encW, encH, rotatePortrait) in dimensionAttempts) {
+                    val bestName = selectEncoderName(mime, encW, encH, fps)
+                    val matchingNames = selectEncoderCandidates(mime, encW, encH, fps)
+                        .filter { name ->
+                            val isSw = name.startsWith("c2.android.", ignoreCase = true) ||
+                                name.startsWith("omx.google.", ignoreCase = true)
+                            if (preferHardwarePhase) !isSw else isSw
+                        }
+                    val namesToTry = buildList {
+                        addAll(matchingNames)
+                        if (!preferHardwarePhase && bestName != null && bestName !in matchingNames) {
+                            add(bestName)
+                        }
+                        if (isEmpty() && !preferHardwarePhase) {
+                            // Safe last-resort fallback to default system encoder for this MIME
+                            add("")
+                        }
+                    }
+
+                    for (codecName in namesToTry) {
+                        for (includeColorMeta in colorFlagAttempts) {
+                            for (bitrate in bitrateCandidates) {
+                                var candidate: MediaCodec? = null
+                                try {
+                                    val format = MediaFormat.createVideoFormat(mime, encW, encH).apply {
+                                        setInteger(
+                                            MediaFormat.KEY_COLOR_FORMAT,
+                                            MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
+                                        )
+                                        setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                                        setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                                        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                                        if (includeColorMeta) {
+                                            setInteger(
+                                                MediaFormat.KEY_COLOR_STANDARD,
+                                                MediaFormat.COLOR_STANDARD_BT709
+                                            )
+                                            setInteger(
+                                                MediaFormat.KEY_COLOR_RANGE,
+                                                MediaFormat.COLOR_RANGE_LIMITED
+                                            )
+                                            setInteger(
+                                                MediaFormat.KEY_COLOR_TRANSFER,
+                                                MediaFormat.COLOR_TRANSFER_SDR_VIDEO
+                                            )
+                                        }
+                                    }
+                                    candidate = if (codecName.isNotEmpty()) {
+                                        MediaCodec.createByCodecName(codecName)
+                                    } else {
+                                        MediaCodec.createEncoderByType(mime)
+                                    }
+                                    candidate.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                                    return EncoderSelection(candidate, mime, encW, encH, rotatePortrait)
+                                } catch (t: Throwable) {
+                                    lastError = t
+                                    runCatching { candidate?.release() }
                                 }
                             }
-                            candidate = MediaCodec.createEncoderByType(mime)
-                            candidate.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                            return EncoderSelection(candidate, mime, encW, encH, rotatePortrait)
-                        } catch (t: Throwable) {
-                            lastError = t
-                            runCatching { candidate?.release() }
                         }
                     }
                 }
             }
         }
         throw IllegalStateException(
-            "No compatible hardware video encoder found for ${targetW}×${targetH} (${lastError?.localizedMessage ?: "unsupported format"})."
+            "No compatible video encoder found for ${targetW}×${targetH} (${lastError?.localizedMessage ?: "unsupported format"})."
         )
     }
 

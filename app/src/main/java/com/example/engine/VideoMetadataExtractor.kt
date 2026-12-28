@@ -149,8 +149,9 @@ object VideoMetadataExtractor {
     }
 
     /**
-     * Queries true maximum hardware/system video encoder capabilities for H.264 and H.265
-     * without prematurely clamping height against a landscape ceiling.
+     * Queries true maximum video encoder capabilities across BOTH hardware and built-in
+     * Android software encoders (`MediaCodecList.ALL_CODECS`) so devices whose hardware
+     * encoder caps at 1920×1080 can still export true 2x (2K) and 4x (4K) videos.
      */
     fun queryEncoderCapabilities(): EncoderCaps {
         val avc = findMaxEncoderSize("video/avc", fallbackW = 4096, fallbackH = 4096)
@@ -164,13 +165,12 @@ object VideoMetadataExtractor {
     }
 
     private fun findMaxEncoderSize(mime: String, fallbackW: Int, fallbackH: Int): Pair<Int, Int> {
-        var bestHwW = 0
-        var bestHwH = 0
-        var bestAnyW = 0
-        var bestAnyH = 0
+        var bestW = 0
+        var bestH = 0
+        var bestArea = 0L
 
         runCatching {
-            val codecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+            val codecList = MediaCodecList(MediaCodecList.ALL_CODECS)
             for (info in codecList.codecInfos) {
                 if (!info.isEncoder) continue
                 if (!info.supportedTypes.any { it.equals(mime, ignoreCase = true) }) continue
@@ -181,34 +181,16 @@ object VideoMetadataExtractor {
                 if (maxW <= 0 || maxH <= 0) continue
 
                 val area = maxW.toLong() * maxH.toLong()
-                if (area > bestAnyW.toLong() * bestAnyH.toLong()) {
-                    bestAnyW = maxW
-                    bestAnyH = maxH
-                }
-
-                val isHardware = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                    info.isHardwareAccelerated
-                } else {
-                    val lowerName = info.name.lowercase()
-                    !lowerName.startsWith("omx.google.") && !lowerName.startsWith("c2.android.")
-                }
-                if (isHardware && area > bestHwW.toLong() * bestHwH.toLong()) {
-                    bestHwW = maxW
-                    bestHwH = maxH
+                if (area > bestArea) {
+                    bestArea = area
+                    bestW = maxW
+                    bestH = maxH
                 }
             }
         }
 
-        val chosenW = when {
-            bestHwW > 0 && bestHwH > 0 -> bestHwW
-            bestAnyW > 0 && bestAnyH > 0 -> bestAnyW
-            else -> fallbackW
-        }
-        val chosenH = when {
-            bestHwW > 0 && bestHwH > 0 -> bestHwH
-            bestAnyW > 0 && bestAnyH > 0 -> bestAnyH
-            else -> fallbackH
-        }
+        val chosenW = if (bestW > 0 && bestH > 0) bestW else fallbackW
+        val chosenH = if (bestW > 0 && bestH > 0) bestH else fallbackH
 
         val alignedW = floorTo16(chosenW).coerceAtLeast(16)
         val alignedH = floorTo16(chosenH).coerceAtLeast(16)
